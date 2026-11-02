@@ -39,3 +39,10 @@ class TestSerializeRecursion:
         root = make_recursive_list_dict(128, "level", "next")
         with pytest.raises(xorjson.JSONEncodeError):
             xorjson.dumps(root)
+
+    def test_dumps_tuple_recursion_limit(self):
+        value: object = "x"
+        for _ in range(512):
+            value = (value,)
+        with pytest.raises(xorjson.JSONEncodeError, match="Recursion limit reached"):
+            xorjson.dumps(value)
