@@ -216,7 +216,6 @@ unsafe fn look_up_numpy_type(
 ) -> *mut PyTypeObject {
     unsafe {
         let ptr = PyMapping_GetItemString(numpy_module_dict, np_type.as_ptr());
-        Py_XDECREF(ptr);
         ptr.cast::<PyTypeObject>()
     }
 }
