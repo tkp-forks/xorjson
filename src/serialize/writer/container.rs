@@ -645,8 +645,10 @@ where
                 "enum value getter failed",
             )));
         }
-        debug_assert!(unsafe { Py_REFCNT(value) >= 2 });
-        self.serialize(value)
+        debug_assert!(unsafe { Py_REFCNT(value) >= 1 });
+        let result = self.serialize(value);
+        unsafe { Py_DECREF(value) };
+        result
     }
 
     #[inline(always)]
