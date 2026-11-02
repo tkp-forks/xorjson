@@ -2,10 +2,12 @@
 # Copyright ijl (2020-2026), Ben Sully (2021), Nazar Kostetskyi (2022), Aviram Hassan (2020-2021), Marco Ribeiro (2020), Eric Jolibois (2021)
 # mypy: ignore-errors
 
+import gc
 import json
 import subprocess
 import sys
 import textwrap
+import tracemalloc
 
 import pytest
 
@@ -54,6 +56,24 @@ assert weak() is not None
 
 @pytest.mark.skipif(numpy is None, reason="numpy is not installed")
 class TestNumpy:
+    def test_generic_datetime64_failure_does_not_leak(self):
+        array = numpy.empty(1, dtype="datetime64")
+        for _ in range(50):
+            with pytest.raises(TypeError):
+                xorjson.dumps(array, option=xorjson.OPT_SERIALIZE_NUMPY)
+
+        gc.collect()
+        tracemalloc.start()
+        before = tracemalloc.get_traced_memory()[0]
+        try:
+            for _ in range(2_000):
+                with pytest.raises(TypeError):
+                    xorjson.dumps(array, option=xorjson.OPT_SERIALIZE_NUMPY)
+            gc.collect()
+            assert tracemalloc.get_traced_memory()[0] - before < 50_000
+        finally:
+            tracemalloc.stop()
+
     @pytest.mark.parametrize("option", [0, xorjson.OPT_INDENT_2])
     @pytest.mark.parametrize("append_newline", [0, xorjson.OPT_APPEND_NEWLINE])
     def test_numpy_array_float64_output_width(self, option, append_newline):
