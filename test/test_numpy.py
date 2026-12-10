@@ -764,7 +764,8 @@ class TestNumpy:
             xorjson.dumps(numpy.int8(127), option=xorjson.OPT_SERIALIZE_NUMPY) == b"127"
         )
         assert (
-            xorjson.dumps(numpy.int8(-128), option=xorjson.OPT_SERIALIZE_NUMPY) == b"-128"
+            xorjson.dumps(numpy.int8(-128), option=xorjson.OPT_SERIALIZE_NUMPY)
+            == b"-128"
         )
 
     def test_numpy_scalar_int16(self):
@@ -808,25 +809,32 @@ class TestNumpy:
     def test_numpy_scalar_uint8(self):
         assert xorjson.dumps(numpy.uint8(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
         assert (
-            xorjson.dumps(numpy.uint8(255), option=xorjson.OPT_SERIALIZE_NUMPY) == b"255"
+            xorjson.dumps(numpy.uint8(255), option=xorjson.OPT_SERIALIZE_NUMPY)
+            == b"255"
         )
 
     def test_numpy_scalar_uint16(self):
-        assert xorjson.dumps(numpy.uint16(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
+        assert (
+            xorjson.dumps(numpy.uint16(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
+        )
         assert (
             xorjson.dumps(numpy.uint16(65535), option=xorjson.OPT_SERIALIZE_NUMPY)
             == b"65535"
         )
 
     def test_numpy_scalar_uint32(self):
-        assert xorjson.dumps(numpy.uint32(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
+        assert (
+            xorjson.dumps(numpy.uint32(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
+        )
         assert (
             xorjson.dumps(numpy.uint32(4294967295), option=xorjson.OPT_SERIALIZE_NUMPY)
             == b"4294967295"
         )
 
     def test_numpy_scalar_uint64(self):
-        assert xorjson.dumps(numpy.uint64(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
+        assert (
+            xorjson.dumps(numpy.uint64(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
+        )
         assert (
             xorjson.dumps(
                 numpy.uint64(18446744073709551615),
@@ -870,7 +878,9 @@ class TestNumpy:
 
     def test_numpy_datetime_month(self):
         assert (
-            xorjson.dumps(numpy.datetime64("2021-01"), option=xorjson.OPT_SERIALIZE_NUMPY)
+            xorjson.dumps(
+                numpy.datetime64("2021-01"), option=xorjson.OPT_SERIALIZE_NUMPY
+            )
             == b'"2021-01-01T00:00:00"'
         )
 

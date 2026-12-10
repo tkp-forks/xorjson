@@ -334,7 +334,9 @@ class TestDataclassPassthrough:
             raise TypeError
 
         assert (
-            xorjson.dumps(obj, option=xorjson.OPT_PASSTHROUGH_DATACLASS, default=default)
+            xorjson.dumps(
+                obj, option=xorjson.OPT_PASSTHROUGH_DATACLASS, default=default
+            )
             == b'{"name":"a","number":1}'
         )
 

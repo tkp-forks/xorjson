@@ -805,7 +805,8 @@ class TestDate:
         datetime.date MAXYEAR
         """
         assert (
-            xorjson.dumps([datetime.date(datetime.MAXYEAR, 12, 31)]) == b'["9999-12-31"]'
+            xorjson.dumps([datetime.date(datetime.MAXYEAR, 12, 31)])
+            == b'["9999-12-31"]'
         )
 
     def test_date_three_digits(self):

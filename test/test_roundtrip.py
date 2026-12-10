@@ -13,7 +13,9 @@ class TestJsonChecker:
         if byte_exact:
             assert xorjson.dumps(xorjson.loads(data)) == data.encode("utf-8")
         else:
-            assert xorjson.loads(xorjson.dumps(xorjson.loads(data))) == xorjson.loads(data)
+            assert xorjson.loads(xorjson.dumps(xorjson.loads(data))) == xorjson.loads(
+                data
+            )
 
     def test_roundtrip001(self):
         """

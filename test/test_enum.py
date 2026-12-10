@@ -164,5 +164,6 @@ else:
             == b'{"aaa":1}'
         )
         assert (
-            xorjson.dumps({IntEnum.ONE: 1}, option=xorjson.OPT_NON_STR_KEYS) == b'{"1":1}'
+            xorjson.dumps({IntEnum.ONE: 1}, option=xorjson.OPT_NON_STR_KEYS)
+            == b'{"1":1}'
         )
