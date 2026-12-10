@@ -5,7 +5,7 @@ import datetime
 
 import pytest
 
-import orjson
+import xorjson
 
 from .util import SUPPORTS_FROZENDICT
 
@@ -18,8 +18,8 @@ class TestFrozenDict:
         """
         obj = frozendict({"key": "value"})  # type: ignore[name-defined]
         ref = '{"key":"value"}'
-        assert orjson.dumps(obj) == ref.encode("utf-8")
-        assert orjson.loads(ref) == obj
+        assert xorjson.dumps(obj) == ref.encode("utf-8")
+        assert xorjson.loads(ref) == obj
 
     def test_frozendict_immutable(self):
         """
@@ -35,8 +35,8 @@ class TestFrozenDict:
         """
         obj = frozendict({"🐈": "value"})  # type: ignore[name-defined]
         ref = b'{"\xf0\x9f\x90\x88":"value"}'
-        assert orjson.dumps(obj) == ref
-        assert orjson.loads(ref) == dict(obj)
+        assert xorjson.dumps(obj) == ref
+        assert xorjson.loads(ref) == dict(obj)
 
     def test_frozendict_large_dict(self):
         """
@@ -46,16 +46,16 @@ class TestFrozenDict:
             {f"key_{idx}": [{}, {"a": [{}, {}, {}]}, {}] for idx in range(513)},
         )  # type: ignore
         assert len(obj) == 513
-        assert orjson.loads(orjson.dumps(obj)) == obj
+        assert xorjson.loads(xorjson.dumps(obj)) == obj
 
     def test_frozendict_invalid_key_dumps(self):
         """
         frozendict invalid key dumps()
         """
-        with pytest.raises(orjson.JSONEncodeError):
-            orjson.dumps(frozendict({1: "value"}))  # type: ignore[name-defined]
-        with pytest.raises(orjson.JSONEncodeError):
-            orjson.dumps(frozendict({b"key": "value"}))  # type: ignore[name-defined]
+        with pytest.raises(xorjson.JSONEncodeError):
+            xorjson.dumps(frozendict({1: "value"}))  # type: ignore[name-defined]
+        with pytest.raises(xorjson.JSONEncodeError):
+            xorjson.dumps(frozendict({b"key": "value"}))  # type: ignore[name-defined]
 
     def test_frozendict_non_str_and_sort_keys(self):
         obj = frozendict(  # type: ignore[name-defined]
@@ -66,9 +66,9 @@ class TestFrozenDict:
             },
         )
         assert (
-            orjson.dumps(
+            xorjson.dumps(
                 obj,
-                option=orjson.OPT_NON_STR_KEYS | orjson.OPT_SORT_KEYS,
+                option=xorjson.OPT_NON_STR_KEYS | xorjson.OPT_SORT_KEYS,
             )
             == b'{"1970-01-03":3,"1970-01-05":2,"other":1}'
         )
@@ -86,4 +86,4 @@ class TestFrozenDict:
         def default(obj, /):
             return obj.data
 
-        assert orjson.loads(orjson.dumps(Custom(), default=default)) == ref
+        assert xorjson.loads(xorjson.dumps(Custom(), default=default)) == ref

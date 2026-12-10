@@ -3,7 +3,7 @@
 
 import pytest
 
-import orjson
+import xorjson
 
 from .util import (
     SUPPORTS_BYTEARRAY,
@@ -15,32 +15,32 @@ from .util import (
 
 @needs_data
 class TestJSONTestSuiteParsing:
-    def _run_fail_json(self, filename, exc=orjson.JSONDecodeError):
+    def _run_fail_json(self, filename, exc=xorjson.JSONDecodeError):
         data = read_fixture_bytes(filename, "parsing")
         with pytest.raises(exc):
-            orjson.loads(data)
+            xorjson.loads(data)
         if SUPPORTS_BYTEARRAY:
             with pytest.raises(exc):
-                orjson.loads(bytearray(data))
+                xorjson.loads(bytearray(data))
         if SUPPORTS_MEMORYVIEW:
             with pytest.raises(exc):
-                orjson.loads(memoryview(data))
+                xorjson.loads(memoryview(data))
         try:
             decoded = data.decode("utf-8")
         except UnicodeDecodeError:
             pass
         else:
             with pytest.raises(exc):
-                orjson.loads(decoded)
+                xorjson.loads(decoded)
 
     def _run_pass_json(self, filename, match=""):
         data = read_fixture_bytes(filename, "parsing")
-        orjson.loads(data)
+        xorjson.loads(data)
         if SUPPORTS_BYTEARRAY:
-            orjson.loads(bytearray(data))
+            xorjson.loads(bytearray(data))
         if SUPPORTS_MEMORYVIEW:
-            orjson.loads(memoryview(data))
-        orjson.loads(data.decode("utf-8"))
+            xorjson.loads(memoryview(data))
+        xorjson.loads(data.decode("utf-8"))
 
     def test_y_array_arraysWithSpace(self):
         """

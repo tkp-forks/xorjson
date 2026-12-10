@@ -1,9 +1,9 @@
 [package]
-name = "orjson"
+name = "xorjson"
 version = "3.13.0"
-authors = ["ijl <ijl@mailbox.org>"]
+authors = ["timkpaine <t.paine154@gmail.com>"]
 description = "Fast, correct Python JSON library supporting dataclasses, datetimes, and numpy"
-repository = "https://github.com/ijl/orjson"
+repository = "https://github.com/timkpaine/xorjson"
 edition = "2024"
 resolver = "3"
 rust-version = "1.95"
@@ -24,7 +24,7 @@ include = [
 ]
 
 [lib]
-name = "orjson"
+name = "xorjson"
 crate-type = ["cdylib"]
 
 [features]

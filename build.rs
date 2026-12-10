@@ -4,7 +4,7 @@
 fn main() {
     let python_config = pyo3_build_config::get();
 
-    if python_config.is_free_threaded() && std::env::var("ORJSON_BUILD_FREETHREADED").is_err() {
+    if python_config.is_free_threaded() && std::env::var("XORJSON_BUILD_FREETHREADED").is_err() {
         not_supported("free-threaded Python")
     }
 
@@ -40,7 +40,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CC");
     println!("cargo:rerun-if-env-changed=CFLAGS");
     println!("cargo:rerun-if-env-changed=LDFLAGS");
-    println!("cargo:rerun-if-env-changed=ORJSON_BUILD_FREETHREADED");
+    println!("cargo:rerun-if-env-changed=XORJSON_BUILD_FREETHREADED");
     println!("cargo:rerun-if-env-changed=RUSTFLAGS");
     println!("cargo:rustc-check-cfg=cfg(CPython)");
     println!("cargo:rustc-check-cfg=cfg(GraalPy)");

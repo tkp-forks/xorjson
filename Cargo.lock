@@ -72,24 +72,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
-name = "orjson"
-version = "3.13.0"
-dependencies = [
- "associative-cache",
- "bytecount",
- "cc",
- "itoap",
- "jiff-core",
- "once_cell",
- "pyo3-build-config",
- "pyo3-ffi",
- "simdutf8",
- "unwinding",
- "xxhash-rust",
- "zmij",
-]
-
-[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -168,6 +150,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b134ada16dda9e435abe2a6d76a01d497bc60707357845a15f9b0ed42dc88ce"
 dependencies = [
  "gimli",
+]
+
+[[package]]
+name = "xorjson"
+version = "3.13.0"
+dependencies = [
+ "associative-cache",
+ "bytecount",
+ "cc",
+ "itoap",
+ "jiff-core",
+ "once_cell",
+ "pyo3-build-config",
+ "pyo3-ffi",
+ "simdutf8",
+ "unwinding",
+ "xxhash-rust",
+ "zmij",
 ]
 
 [[package]]

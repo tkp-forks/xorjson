@@ -11,15 +11,15 @@ from pathlib import Path
 
 from tabulate import tabulate
 
-import orjson
+import xorjson
 
 dirname = os.path.join(os.path.dirname(__file__), "..", "data")
 
-LIBRARIES = ["orjson", "json"]
+LIBRARIES = ["xorjson", "json"]
 
 
 LIBRARY_FUNC_MAP = {
-    "orjson": orjson.loads,
+    "xorjson": xorjson.loads,
     "json": json.loads,
 }
 
@@ -55,9 +55,9 @@ def test_passed(libname, fixture):
     passed = []
     loads = LIBRARY_FUNC_MAP[libname]
     try:
-        passed.append(loads(fixture) == orjson.loads(fixture))
+        passed.append(loads(fixture) == xorjson.loads(fixture))
         passed.append(
-            loads(fixture.decode("utf-8")) == orjson.loads(fixture.decode("utf-8")),
+            loads(fixture.decode("utf-8")) == xorjson.loads(fixture.decode("utf-8")),
         )
     except Exception:
         passed.append(False)

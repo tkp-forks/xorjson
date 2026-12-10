@@ -1,7 +1,7 @@
 [project]
-name = "orjson"
+name = "xorjson"
 version = "3.13.0"
-repository = "https://github.com/ijl/orjson"
+repository = "https://github.com/timkpaine/xorjson"
 description = "Fast, correct Python JSON library supporting dataclasses, datetimes, and numpy"
 requires-python = ">=3.10"
 classifiers = [
@@ -29,9 +29,9 @@ readme = "README.md"
 license = "MPL-2.0 AND (Apache-2.0 OR MIT)"
 
 [project.urls]
-source = "https://github.com/ijl/orjson"
-documentation = "https://github.com/ijl/orjson"
-changelog = "https://github.com/ijl/orjson/blob/master/CHANGELOG.md"
+source = "https://github.com/timkpaine/xorjson"
+documentation = "https://github.com/timkpaine/xorjson"
+changelog = "https://github.com/timkpaine/xorjson/blob/master/CHANGELOG.md"
 
 [build-system]
 build-backend = "maturin"
@@ -95,7 +95,7 @@ minversion = "9.0"
 strict = true
 
 [tool.ruff.lint.isort]
-known-first-party = ["orjson"]
+known-first-party = ["xorjson"]
 
 [tool.mypy]
 python_version = "3.10"

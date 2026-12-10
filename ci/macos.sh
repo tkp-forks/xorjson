@@ -17,11 +17,11 @@ ${PYTHON} -m pip install maturin -r test/requirements.txt
 ${PYTHON} -m maturin build \
   --release \
   --strip \
-  --features="${ORJSON_FEATURES}" \
+  --features="${XORJSON_FEATURES}" \
   --interpreter="${PYTHON}" \
   --target="${TARGET}"
 
-${PYTHON} -m pip install target/wheels/orjson*
+${PYTHON} -m pip install target/wheels/xorjson*
 
 PYTHONMALLOC="debug" ${PYTHON} -m pytest -vv test
 

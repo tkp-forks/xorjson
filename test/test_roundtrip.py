@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright ijl (2018-2026)
 
-import orjson
+import xorjson
 
 from .util import needs_data, read_fixture_str
 
@@ -11,9 +11,9 @@ class TestJsonChecker:
     def _run_roundtrip_json(self, filename, byte_exact=True):
         data = read_fixture_str(filename, "roundtrip")
         if byte_exact:
-            assert orjson.dumps(orjson.loads(data)) == data.encode("utf-8")
+            assert xorjson.dumps(xorjson.loads(data)) == data.encode("utf-8")
         else:
-            assert orjson.loads(orjson.dumps(orjson.loads(data))) == orjson.loads(data)
+            assert xorjson.loads(xorjson.dumps(xorjson.loads(data))) == xorjson.loads(data)
 
     def test_roundtrip001(self):
         """

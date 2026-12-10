@@ -17,16 +17,16 @@ ${PYTHON} -m pip install maturin auditwheel -r test/requirements.txt
 ${PYTHON} -m maturin build \
   --release \
   --strip \
-  --features="${ORJSON_FEATURES}" \
-  --compatibility="${ORJSON_COMPATIBILITY}" \
+  --features="${XORJSON_FEATURES}" \
+  --compatibility="${XORJSON_COMPATIBILITY}" \
   --interpreter="${PYTHON}" \
   --target="${TARGET}"
 
-${PYTHON} -m auditwheel repair --plat "${ORJSON_TAG}" --only-plat target/wheels/orjson*
+${PYTHON} -m auditwheel repair --plat "${XORJSON_TAG}" --only-plat target/wheels/xorjson*
 rm -r target/wheels/*
 mv wheelhouse/* target/wheels
 
-if [[ "${ORJSON_TAG}" != *"manylinux_2_39"* ]]; then
-  ${PYTHON} -m pip install target/wheels/orjson*
+if [[ "${XORJSON_TAG}" != *"manylinux_2_39"* ]]; then
+  ${PYTHON} -m pip install target/wheels/xorjson*
   PYTHONMALLOC="debug" ${PYTHON} -m pytest -vv test
 fi
