@@ -3,7 +3,12 @@
 import subprocess
 import sys
 
+import pytest
 
+from .util import numpy
+
+
+@pytest.mark.skipif(numpy is None, reason="numpy is not installed")
 def test_numpy_datetime_negative_month():
     code = """
 import xorjson
