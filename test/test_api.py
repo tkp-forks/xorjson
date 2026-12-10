@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# Copyright ijl (2018-2026), hauntsaninja (2020)
 
 import datetime
 import inspect
@@ -49,8 +50,8 @@ class TestApi:
         """
         loads() invalid type
         """
-        for val in (1, 3.14, [], {}, None):
-            pytest.raises(xorjson.JSONDecodeError, xorjson.loads, val)
+        for val in (1, 3.14, [], {}, None):  # type: ignore
+            pytest.raises(xorjson.JSONDecodeError, xorjson.loads, val)  # type: ignore
 
     def test_loads_recursion_partial(self):
         """
@@ -79,7 +80,7 @@ class TestApi:
         loads() recursion limit at limit mixed
         """
         n = LOADS_RECURSION_LIMIT
-        value = b"[" b'{"key":' * n + b'{"key":true}' + b"}" * n + b"]"
+        value = b"".join((b"[", b'{"key":' * n, b'{"key":true}' + b"}" * n, b"]"))
         pytest.raises(xorjson.JSONDecodeError, xorjson.loads, value)
 
     def test_loads_recursion_valid_excessive_array(self):
@@ -111,7 +112,7 @@ class TestApi:
         loads() recursion limit at limit mixed pretty
         """
         n = LOADS_RECURSION_LIMIT
-        value = b"[\n  " b'{"key":' * n + b'{"key":true}' + b"}" * n + b"]"
+        value = b'[\n  {"key":' * n + b'{"key":true}' + b"}" * n + b"]"
         pytest.raises(xorjson.JSONDecodeError, xorjson.loads, value)
 
     def test_loads_recursion_valid_excessive_array_pretty(self):
@@ -204,7 +205,7 @@ class TestApi:
         """
         dumps() empty kwarg
         """
-        assert xorjson.dumps(None, **{}) == b"null"
+        assert xorjson.dumps(None) == b"null"
 
     def test_default_twice(self):
         """

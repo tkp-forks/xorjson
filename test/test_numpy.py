@@ -1,16 +1,19 @@
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# Copyright ijl (2020-2026), Ben Sully (2021), Nazar Kostetskyi (2022), Aviram Hassan (2020-2021), Marco Ribeiro (2020), Eric Jolibois (2021)
+# mypy: ignore-errors
 
-
+import gc
+import json
+import subprocess
 import sys
+import textwrap
+import tracemalloc
 
 import pytest
 
 import xorjson
 
-try:
-    import numpy
-except ImportError:
-    numpy = None  # type: ignore
+from .util import numpy
 
 
 def numpy_default(obj):
@@ -19,8 +22,129 @@ def numpy_default(obj):
     raise TypeError
 
 
+def test_cached_numpy_type_stays_alive_after_export_removed():
+    code = """\
+import gc
+import sys
+import weakref
+from types import ModuleType
+import xorjson
+
+fake = ModuleType('numpy')
+for name in ('half', 'float32', 'float64', 'int8', 'int16', 'int32',
+             'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'bool_',
+             'datetime64'):
+    setattr(fake, name, int)
+cached = type('CachedArray', (), {'__slots__': ()})
+weak = weakref.ref(cached)
+fake.ndarray = cached
+sys.modules['numpy'] = fake
+try:
+    xorjson.dumps(object(), option=xorjson.OPT_SERIALIZE_NUMPY)
+except TypeError:
+    pass
+del fake.ndarray
+del cached
+gc.collect()
+assert weak() is not None
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.skipif(numpy is None, reason="numpy is not installed")
 class TestNumpy:
+    def test_generic_datetime64_failure_does_not_leak(self):
+        array = numpy.empty(1, dtype="datetime64")
+        for _ in range(50):
+            with pytest.raises(TypeError):
+                xorjson.dumps(array, option=xorjson.OPT_SERIALIZE_NUMPY)
+
+        gc.collect()
+        tracemalloc.start()
+        before = tracemalloc.get_traced_memory()[0]
+        try:
+            for _ in range(2_000):
+                with pytest.raises(TypeError):
+                    xorjson.dumps(array, option=xorjson.OPT_SERIALIZE_NUMPY)
+            gc.collect()
+            assert tracemalloc.get_traced_memory()[0] - before < 50_000
+        finally:
+            tracemalloc.stop()
+
+    @pytest.mark.parametrize("option", [0, xorjson.OPT_INDENT_2])
+    @pytest.mark.parametrize("append_newline", [0, xorjson.OPT_APPEND_NEWLINE])
+    def test_numpy_array_float64_output_width(self, option, append_newline):
+        array = numpy.full(1000, -numpy.finfo(numpy.float64).tiny)
+        result = xorjson.dumps(
+            array,
+            option=xorjson.OPT_SERIALIZE_NUMPY | option | append_newline,
+        )
+        assert json.loads(result) == array.tolist()
+        assert result.endswith(b"\n") == bool(append_newline)
+
+    @pytest.mark.skipif(sys.platform != "linux", reason="requires Linux RLIMIT_AS")
+    def test_numpy_array_float64_allocation_error(self):
+        # Limit a child process so allocation failure cannot kill the test runner.
+        code = textwrap.dedent(
+            """
+            import os
+            import resource
+            from pathlib import Path
+
+            import numpy
+            import xorjson
+
+            array = numpy.full(1_000_000, 1.0, dtype=numpy.float64)
+            # Initialize NumPy serializer state before imposing the limit.
+            assert xorjson.dumps(
+                array[:1], option=xorjson.OPT_SERIALIZE_NUMPY
+            ) == b"[1.0]"
+            old_limit = resource.getrlimit(resource.RLIMIT_AS)
+            pages = int(Path("/proc/self/statm").read_text().split()[0])
+            virtual_size = pages * os.sysconf("SC_PAGE_SIZE")
+            # Enough room for the initial writer, but not the array reservation.
+            resource.setrlimit(
+                resource.RLIMIT_AS, (virtual_size + 8 * 1024 * 1024, old_limit[1])
+            )
+            try:
+                try:
+                    xorjson.dumps(array, option=xorjson.OPT_SERIALIZE_NUMPY)
+                except xorjson.JSONEncodeError as exc:
+                    # Allocation failure uses the documented dumps() exception,
+                    # with the interpreter's MemoryError kept as the cause.
+                    assert "allocation failed" in str(exc), str(exc)
+                    assert isinstance(exc.__cause__, MemoryError), exc.__cause__
+                else:
+                    raise AssertionError("expected output allocation to fail")
+            finally:
+                resource.setrlimit(resource.RLIMIT_AS, old_limit)
+            # The interpreter and serializer remain usable after the error.
+            assert xorjson.dumps(
+                array[:1], option=xorjson.OPT_SERIALIZE_NUMPY
+            ) == b"[1.0]"
+            """
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    @pytest.mark.parametrize("shape", [(2,), (1, 2), (1, 1, 2)])
+    @pytest.mark.parametrize("option", [0, xorjson.OPT_INDENT_2])
+    def test_numpy_datetime_array_error(self, shape, option):
+        array = numpy.array(
+            ["2021-01-01", "10000-01-01"], dtype="datetime64[s]"
+        ).reshape(shape)
+        with pytest.raises(xorjson.JSONEncodeError, match="unrepresentable"):
+            xorjson.dumps(array, option=xorjson.OPT_SERIALIZE_NUMPY | option)
+
     def test_numpy_array_d1_uintp(self):
         low = numpy.iinfo(numpy.uintp).min
         high = numpy.iinfo(numpy.uintp).max
@@ -115,7 +239,7 @@ class TestNumpy:
                 numpy.array([1.0, 3.4028235e38], numpy.float32),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
-            == b"[1.0,3.4028235e38]"
+            == b"[1.0,3.4028235e+38]"
         )
 
     def test_numpy_array_d1_f16(self):
@@ -212,7 +336,7 @@ class TestNumpy:
                 numpy.array([1.0, 1.7976931348623157e308], numpy.float64),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
-            == b"[1.0,1.7976931348623157e308]"
+            == b"[1.0,1.7976931348623157e+308]"
         )
 
     def test_numpy_array_d1_bool(self):
@@ -223,6 +347,20 @@ class TestNumpy:
             )
             == b"[true,false,false,true]"
         )
+
+    def test_numpy_array_datetime_min_invalid(self):
+        """
+        numpy.datetime64 min range invalid
+        """
+        with pytest.raises(xorjson.JSONEncodeError):
+            xorjson.dumps(numpy.datetime64("-1"), option=xorjson.OPT_SERIALIZE_NUMPY)
+
+    def test_numpy_array_datetime_max_invalid(self):
+        """
+        numpy.datetime64 max range invalid
+        """
+        with pytest.raises(xorjson.JSONEncodeError):
+            xorjson.dumps(numpy.datetime64("10000"), option=xorjson.OPT_SERIALIZE_NUMPY)
 
     def test_numpy_array_d1_datetime64_years(self):
         assert (
@@ -237,7 +375,7 @@ class TestNumpy:
                         numpy.datetime64("2022"),
                         numpy.datetime64("2023"),
                         numpy.datetime64("9999"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -252,7 +390,7 @@ class TestNumpy:
                         numpy.datetime64("2021-01"),
                         numpy.datetime64("2022-01"),
                         numpy.datetime64("2023-01"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -267,7 +405,7 @@ class TestNumpy:
                         numpy.datetime64("2021-01-01"),
                         numpy.datetime64("2021-01-01"),
                         numpy.datetime64("2021-01-01"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -282,7 +420,7 @@ class TestNumpy:
                         numpy.datetime64("2021-01-01T00"),
                         numpy.datetime64("2021-01-01T01"),
                         numpy.datetime64("2021-01-01T02"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -297,7 +435,7 @@ class TestNumpy:
                         numpy.datetime64("2021-01-01T00:00"),
                         numpy.datetime64("2021-01-01T00:01"),
                         numpy.datetime64("2021-01-01T00:02"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -312,7 +450,7 @@ class TestNumpy:
                         numpy.datetime64("2021-01-01T00:00:00"),
                         numpy.datetime64("2021-01-01T00:00:01"),
                         numpy.datetime64("2021-01-01T00:00:02"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -327,7 +465,7 @@ class TestNumpy:
                         numpy.datetime64("2021-01-01T00:00:00"),
                         numpy.datetime64("2021-01-01T00:00:00.172"),
                         numpy.datetime64("2021-01-01T00:00:00.567"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -342,7 +480,7 @@ class TestNumpy:
                         numpy.datetime64("2021-01-01T00:00:00"),
                         numpy.datetime64("2021-01-01T00:00:00.172"),
                         numpy.datetime64("2021-01-01T00:00:00.567891"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -357,7 +495,7 @@ class TestNumpy:
                         numpy.datetime64("2021-01-01T00:00:00"),
                         numpy.datetime64("2021-01-01T00:00:00.172"),
                         numpy.datetime64("2021-01-01T00:00:00.567891234"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -372,11 +510,11 @@ class TestNumpy:
                         numpy.datetime64("2021-01-01T00:00:00"),
                         numpy.datetime64("2021-01-01T00:00:00.172"),
                         numpy.datetime64("2021-01-01T00:00:00.567891234567"),
-                    ]
+                    ],
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
-            assert False
+            raise AssertionError()
         except TypeError as exc:
             assert str(exc) == "unsupported numpy.datetime64 unit: picoseconds"
 
@@ -438,7 +576,8 @@ class TestNumpy:
         assert (
             xorjson.dumps(
                 numpy.array(
-                    [[[1.0, 2.0], [3.0, 4.0]], [[5.0, 6.0], [7.0, 8.0]]], numpy.float64
+                    [[[1.0, 2.0], [3.0, 4.0]], [[5.0, 6.0], [7.0, 8.0]]],
+                    numpy.float64,
                 ),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
@@ -451,7 +590,9 @@ class TestNumpy:
         with pytest.raises(xorjson.JSONEncodeError):
             xorjson.dumps(array, option=xorjson.OPT_SERIALIZE_NUMPY)
         assert xorjson.dumps(
-            array, default=numpy_default, option=xorjson.OPT_SERIALIZE_NUMPY
+            array,
+            default=numpy_default,
+            option=xorjson.OPT_SERIALIZE_NUMPY,
         ) == xorjson.dumps(array.tolist())
 
     def test_numpy_array_non_contiguous_message(self):
@@ -459,7 +600,7 @@ class TestNumpy:
         assert array.flags["F_CONTIGUOUS"] is True
         try:
             xorjson.dumps(array, option=xorjson.OPT_SERIALIZE_NUMPY)
-            assert False
+            raise AssertionError()
         except TypeError as exc:
             assert (
                 str(exc)
@@ -479,7 +620,7 @@ class TestNumpy:
                 xorjson.dumps(
                     array,
                     option=xorjson.OPT_SERIALIZE_NUMPY,
-                )
+                ),
             )
             == array.tolist()
         )
@@ -491,7 +632,7 @@ class TestNumpy:
                 xorjson.dumps(
                     array,
                     option=xorjson.OPT_SERIALIZE_NUMPY,
-                )
+                ),
             )
             == array.tolist()
         )
@@ -503,7 +644,7 @@ class TestNumpy:
                 xorjson.dumps(
                     array,
                     option=xorjson.OPT_SERIALIZE_NUMPY,
-                )
+                ),
             )
             == array.tolist()
         )
@@ -515,7 +656,7 @@ class TestNumpy:
                 xorjson.dumps(
                     array,
                     option=xorjson.OPT_SERIALIZE_NUMPY,
-                )
+                ),
             )
             == array.tolist()
         )
@@ -527,7 +668,7 @@ class TestNumpy:
                 xorjson.dumps(
                     array,
                     option=xorjson.OPT_SERIALIZE_NUMPY,
-                )
+                ),
             )
             == array.tolist()
         )
@@ -544,7 +685,7 @@ class TestNumpy:
                 xorjson.dumps(
                     array,
                     option=xorjson.OPT_SERIALIZE_NUMPY,
-                )
+                ),
             )
             == array.tolist()
         )
@@ -555,7 +696,7 @@ class TestNumpy:
                 xorjson.dumps(
                     array,
                     option=xorjson.OPT_SERIALIZE_NUMPY,
-                )
+                ),
             )
             == array.tolist()
         )
@@ -566,7 +707,7 @@ class TestNumpy:
                 xorjson.dumps(
                     array,
                     option=xorjson.OPT_SERIALIZE_NUMPY,
-                )
+                ),
             )
             == array.tolist()
         )
@@ -612,7 +753,7 @@ class TestNumpy:
                 xorjson.dumps(
                     array,
                     option=xorjson.OPT_SERIALIZE_NUMPY,
-                )
+                ),
             )
             == array.tolist()
         )
@@ -623,8 +764,7 @@ class TestNumpy:
             xorjson.dumps(numpy.int8(127), option=xorjson.OPT_SERIALIZE_NUMPY) == b"127"
         )
         assert (
-            xorjson.dumps(numpy.int8(-128), option=xorjson.OPT_SERIALIZE_NUMPY)
-            == b"-128"
+            xorjson.dumps(numpy.int8(-128), option=xorjson.OPT_SERIALIZE_NUMPY) == b"-128"
         )
 
     def test_numpy_scalar_int16(self):
@@ -652,13 +792,15 @@ class TestNumpy:
     def test_numpy_scalar_int64(self):
         assert (
             xorjson.dumps(
-                numpy.int64(-9223372036854775808), option=xorjson.OPT_SERIALIZE_NUMPY
+                numpy.int64(-9223372036854775808),
+                option=xorjson.OPT_SERIALIZE_NUMPY,
             )
             == b"-9223372036854775808"
         )
         assert (
             xorjson.dumps(
-                numpy.int64(9223372036854775807), option=xorjson.OPT_SERIALIZE_NUMPY
+                numpy.int64(9223372036854775807),
+                option=xorjson.OPT_SERIALIZE_NUMPY,
             )
             == b"9223372036854775807"
         )
@@ -666,35 +808,29 @@ class TestNumpy:
     def test_numpy_scalar_uint8(self):
         assert xorjson.dumps(numpy.uint8(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
         assert (
-            xorjson.dumps(numpy.uint8(255), option=xorjson.OPT_SERIALIZE_NUMPY)
-            == b"255"
+            xorjson.dumps(numpy.uint8(255), option=xorjson.OPT_SERIALIZE_NUMPY) == b"255"
         )
 
     def test_numpy_scalar_uint16(self):
-        assert (
-            xorjson.dumps(numpy.uint16(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
-        )
+        assert xorjson.dumps(numpy.uint16(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
         assert (
             xorjson.dumps(numpy.uint16(65535), option=xorjson.OPT_SERIALIZE_NUMPY)
             == b"65535"
         )
 
     def test_numpy_scalar_uint32(self):
-        assert (
-            xorjson.dumps(numpy.uint32(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
-        )
+        assert xorjson.dumps(numpy.uint32(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
         assert (
             xorjson.dumps(numpy.uint32(4294967295), option=xorjson.OPT_SERIALIZE_NUMPY)
             == b"4294967295"
         )
 
     def test_numpy_scalar_uint64(self):
-        assert (
-            xorjson.dumps(numpy.uint64(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
-        )
+        assert xorjson.dumps(numpy.uint64(0), option=xorjson.OPT_SERIALIZE_NUMPY) == b"0"
         assert (
             xorjson.dumps(
-                numpy.uint64(18446744073709551615), option=xorjson.OPT_SERIALIZE_NUMPY
+                numpy.uint64(18446744073709551615),
+                option=xorjson.OPT_SERIALIZE_NUMPY,
             )
             == b"18446744073709551615"
         )
@@ -726,93 +862,352 @@ class TestNumpy:
             == b'{"a":true,"b":false}'
         )
 
-    def test_numpy_datetime(self):
+    def test_numpy_datetime_year(self):
+        assert (
+            xorjson.dumps(numpy.datetime64("2021"), option=xorjson.OPT_SERIALIZE_NUMPY)
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_month(self):
+        assert (
+            xorjson.dumps(numpy.datetime64("2021-01"), option=xorjson.OPT_SERIALIZE_NUMPY)
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_day(self):
         assert (
             xorjson.dumps(
-                {
-                    "year": numpy.datetime64("2021"),
-                    "month": numpy.datetime64("2021-01"),
-                    "day": numpy.datetime64("2021-01-01"),
-                    "hour": numpy.datetime64("2021-01-01T00"),
-                    "minute": numpy.datetime64("2021-01-01T00:00"),
-                    "second": numpy.datetime64("2021-01-01T00:00:00"),
-                    "milli": numpy.datetime64("2021-01-01T00:00:00.172"),
-                    "micro": numpy.datetime64("2021-01-01T00:00:00.172576"),
-                    "nano": numpy.datetime64("2021-01-01T00:00:00.172576789"),
-                },
+                numpy.datetime64("2021-01-01"),
                 option=xorjson.OPT_SERIALIZE_NUMPY,
             )
-            == b'{"year":"2021-01-01T00:00:00","month":"2021-01-01T00:00:00","day":"2021-01-01T00:00:00","hour":"2021-01-01T00:00:00","minute":"2021-01-01T00:00:00","second":"2021-01-01T00:00:00","milli":"2021-01-01T00:00:00.172000","micro":"2021-01-01T00:00:00.172576","nano":"2021-01-01T00:00:00.172576"}'
+            == b'"2021-01-01T00:00:00"'
         )
 
-    def test_numpy_datetime_naive_utc(self):
+    def test_numpy_datetime_hour(self):
         assert (
             xorjson.dumps(
-                {
-                    "year": numpy.datetime64("2021"),
-                    "month": numpy.datetime64("2021-01"),
-                    "day": numpy.datetime64("2021-01-01"),
-                    "hour": numpy.datetime64("2021-01-01T00"),
-                    "minute": numpy.datetime64("2021-01-01T00:00"),
-                    "second": numpy.datetime64("2021-01-01T00:00:00"),
-                    "milli": numpy.datetime64("2021-01-01T00:00:00.172"),
-                    "micro": numpy.datetime64("2021-01-01T00:00:00.172576"),
-                    "nano": numpy.datetime64("2021-01-01T00:00:00.172576789"),
-                },
+                numpy.datetime64("2021-01-01T00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_minute(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_second(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_milli(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172"),
+                option=xorjson.OPT_SERIALIZE_NUMPY,
+            )
+            == b'"2021-01-01T00:00:00.172000"'
+        )
+
+    def test_numpy_datetime_micro(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172576"),
+                option=xorjson.OPT_SERIALIZE_NUMPY,
+            )
+            == b'"2021-01-01T00:00:00.172576"'
+        )
+
+    def test_numpy_datetime_nano(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172576789"),
+                option=xorjson.OPT_SERIALIZE_NUMPY,
+            )
+            == b'"2021-01-01T00:00:00.172576"'
+        )
+
+    def test_numpy_datetime_naive_utc_year(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021"),
                 option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_NAIVE_UTC,
             )
-            == b'{"year":"2021-01-01T00:00:00+00:00","month":"2021-01-01T00:00:00+00:00","day":"2021-01-01T00:00:00+00:00","hour":"2021-01-01T00:00:00+00:00","minute":"2021-01-01T00:00:00+00:00","second":"2021-01-01T00:00:00+00:00","milli":"2021-01-01T00:00:00.172000+00:00","micro":"2021-01-01T00:00:00.172576+00:00","nano":"2021-01-01T00:00:00.172576+00:00"}'
+            == b'"2021-01-01T00:00:00+00:00"'
         )
 
-    def test_numpy_datetime_naive_utc_utc_z(self):
+    def test_numpy_datetime_naive_utc_month(self):
         assert (
             xorjson.dumps(
-                {
-                    "year": numpy.datetime64("2021"),
-                    "month": numpy.datetime64("2021-01"),
-                    "day": numpy.datetime64("2021-01-01"),
-                    "hour": numpy.datetime64("2021-01-01T00"),
-                    "minute": numpy.datetime64("2021-01-01T00:00"),
-                    "second": numpy.datetime64("2021-01-01T00:00:00"),
-                    "milli": numpy.datetime64("2021-01-01T00:00:00.172"),
-                    "micro": numpy.datetime64("2021-01-01T00:00:00.172576"),
-                    "nano": numpy.datetime64("2021-01-01T00:00:00.172576789"),
-                },
+                numpy.datetime64("2021-01"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_NAIVE_UTC,
+            )
+            == b'"2021-01-01T00:00:00+00:00"'
+        )
+
+    def test_numpy_datetime_naive_utc_day(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_NAIVE_UTC,
+            )
+            == b'"2021-01-01T00:00:00+00:00"'
+        )
+
+    def test_numpy_datetime_naive_utc_hour(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_NAIVE_UTC,
+            )
+            == b'"2021-01-01T00:00:00+00:00"'
+        )
+
+    def test_numpy_datetime_naive_utc_minute(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_NAIVE_UTC,
+            )
+            == b'"2021-01-01T00:00:00+00:00"'
+        )
+
+    def test_numpy_datetime_naive_utc_second(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_NAIVE_UTC,
+            )
+            == b'"2021-01-01T00:00:00+00:00"'
+        )
+
+    def test_numpy_datetime_naive_utc_milli(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_NAIVE_UTC,
+            )
+            == b'"2021-01-01T00:00:00.172000+00:00"'
+        )
+
+    def test_numpy_datetime_naive_utc_micro(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172576"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_NAIVE_UTC,
+            )
+            == b'"2021-01-01T00:00:00.172576+00:00"'
+        )
+
+    def test_numpy_datetime_naive_utc_nano(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172576789"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_NAIVE_UTC,
+            )
+            == b'"2021-01-01T00:00:00.172576+00:00"'
+        )
+
+    def test_numpy_datetime_naive_utc_utc_z_year(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021"),
                 option=xorjson.OPT_SERIALIZE_NUMPY
                 | xorjson.OPT_NAIVE_UTC
                 | xorjson.OPT_UTC_Z,
             )
-            == b'{"year":"2021-01-01T00:00:00Z","month":"2021-01-01T00:00:00Z","day":"2021-01-01T00:00:00Z","hour":"2021-01-01T00:00:00Z","minute":"2021-01-01T00:00:00Z","second":"2021-01-01T00:00:00Z","milli":"2021-01-01T00:00:00.172000Z","micro":"2021-01-01T00:00:00.172576Z","nano":"2021-01-01T00:00:00.172576Z"}'
+            == b'"2021-01-01T00:00:00Z"'
         )
 
-    def test_numpy_datetime_omit_microseconds(self):
+    def test_numpy_datetime_naive_utc_utc_z_month(self):
         assert (
             xorjson.dumps(
-                {
-                    "year": numpy.datetime64("2021"),
-                    "month": numpy.datetime64("2021-01"),
-                    "day": numpy.datetime64("2021-01-01"),
-                    "hour": numpy.datetime64("2021-01-01T00"),
-                    "minute": numpy.datetime64("2021-01-01T00:00"),
-                    "second": numpy.datetime64("2021-01-01T00:00:00"),
-                    "milli": numpy.datetime64("2021-01-01T00:00:00.172"),
-                    "micro": numpy.datetime64("2021-01-01T00:00:00.172576"),
-                    "nano": numpy.datetime64("2021-01-01T00:00:00.172576789"),
-                },
+                numpy.datetime64("2021-01"),
+                option=xorjson.OPT_SERIALIZE_NUMPY
+                | xorjson.OPT_NAIVE_UTC
+                | xorjson.OPT_UTC_Z,
+            )
+            == b'"2021-01-01T00:00:00Z"'
+        )
+
+    def test_numpy_datetime_naive_utc_utc_z_day(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01"),
+                option=xorjson.OPT_SERIALIZE_NUMPY
+                | xorjson.OPT_NAIVE_UTC
+                | xorjson.OPT_UTC_Z,
+            )
+            == b'"2021-01-01T00:00:00Z"'
+        )
+
+    def test_numpy_datetime_naive_utc_utc_z_hour(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY
+                | xorjson.OPT_NAIVE_UTC
+                | xorjson.OPT_UTC_Z,
+            )
+            == b'"2021-01-01T00:00:00Z"'
+        )
+
+    def test_numpy_datetime_naive_utc_utc_z_minute(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY
+                | xorjson.OPT_NAIVE_UTC
+                | xorjson.OPT_UTC_Z,
+            )
+            == b'"2021-01-01T00:00:00Z"'
+        )
+
+    def test_numpy_datetime_naive_utc_utc_z_second(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY
+                | xorjson.OPT_NAIVE_UTC
+                | xorjson.OPT_UTC_Z,
+            )
+            == b'"2021-01-01T00:00:00Z"'
+        )
+
+    def test_numpy_datetime_naive_utc_utc_z_milli(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172"),
+                option=xorjson.OPT_SERIALIZE_NUMPY
+                | xorjson.OPT_NAIVE_UTC
+                | xorjson.OPT_UTC_Z,
+            )
+            == b'"2021-01-01T00:00:00.172000Z"'
+        )
+
+    def test_numpy_datetime_naive_utc_utc_z_micro(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172576"),
+                option=xorjson.OPT_SERIALIZE_NUMPY
+                | xorjson.OPT_NAIVE_UTC
+                | xorjson.OPT_UTC_Z,
+            )
+            == b'"2021-01-01T00:00:00.172576Z"'
+        )
+
+    def test_numpy_datetime_naive_utc_utc_z_nano(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172576789"),
+                option=xorjson.OPT_SERIALIZE_NUMPY
+                | xorjson.OPT_NAIVE_UTC
+                | xorjson.OPT_UTC_Z,
+            )
+            == b'"2021-01-01T00:00:00.172576Z"'
+        )
+
+    def test_numpy_datetime_omit_microseconds_year(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021"),
                 option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_OMIT_MICROSECONDS,
             )
-            == b'{"year":"2021-01-01T00:00:00","month":"2021-01-01T00:00:00","day":"2021-01-01T00:00:00","hour":"2021-01-01T00:00:00","minute":"2021-01-01T00:00:00","second":"2021-01-01T00:00:00","milli":"2021-01-01T00:00:00","micro":"2021-01-01T00:00:00","nano":"2021-01-01T00:00:00"}'
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_omit_microseconds_month(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_OMIT_MICROSECONDS,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_omit_microseconds_day(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_OMIT_MICROSECONDS,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_omit_microseconds_hour(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_OMIT_MICROSECONDS,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_omit_microseconds_minute(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_OMIT_MICROSECONDS,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_omit_microseconds_second(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_OMIT_MICROSECONDS,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_omit_microseconds_milli(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_OMIT_MICROSECONDS,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_omit_microseconds_micro(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172576"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_OMIT_MICROSECONDS,
+            )
+            == b'"2021-01-01T00:00:00"'
+        )
+
+    def test_numpy_datetime_omit_microseconds_nano(self):
+        assert (
+            xorjson.dumps(
+                numpy.datetime64("2021-01-01T00:00:00.172576789"),
+                option=xorjson.OPT_SERIALIZE_NUMPY | xorjson.OPT_OMIT_MICROSECONDS,
+            )
+            == b'"2021-01-01T00:00:00"'
         )
 
     def test_numpy_datetime_nat(self):
+        obj = numpy.datetime64("NaT", "Y")
         with pytest.raises(xorjson.JSONEncodeError):
-            xorjson.dumps(numpy.datetime64("NaT"), option=xorjson.OPT_SERIALIZE_NUMPY)
+            xorjson.dumps(obj, option=xorjson.OPT_SERIALIZE_NUMPY)
         with pytest.raises(xorjson.JSONEncodeError):
-            xorjson.dumps([numpy.datetime64("NaT")], option=xorjson.OPT_SERIALIZE_NUMPY)
+            xorjson.dumps([obj], option=xorjson.OPT_SERIALIZE_NUMPY)
 
     def test_numpy_repeated(self):
         data = numpy.array([[[1, 2], [3, 4], [5, 6], [7, 8]]], numpy.int64)  # type: ignore
-        for _ in range(0, 3):
+        for _ in range(3):
             assert (
                 xorjson.dumps(
                     data,
@@ -826,7 +1221,7 @@ class TestNumpy:
 class TestNumpyEquivalence:
     def _test(self, obj):
         assert xorjson.dumps(obj, option=xorjson.OPT_SERIALIZE_NUMPY) == xorjson.dumps(
-            obj.tolist()
+            obj.tolist(),
         )
 
     def test_numpy_uint8(self):
@@ -852,7 +1247,7 @@ class TestNumpyEquivalence:
 
     def test_numpy_int64(self):
         self._test(
-            numpy.array([-9223372036854775807, 9223372036854775807], numpy.int64)
+            numpy.array([-9223372036854775807, 9223372036854775807], numpy.int64),
         )
 
     @pytest.mark.skip(reason="tolist() conversion results in 3.4028234663852886e38")
@@ -864,15 +1259,16 @@ class TestNumpyEquivalence:
                     340282346638528859811704183484516925440.0000000000000000,
                 ],
                 numpy.float32,
-            )
+            ),
         )
         self._test(numpy.array([-3.4028235e38, 3.4028235e38], numpy.float32))
 
     def test_numpy_float64(self):
         self._test(
             numpy.array(
-                [-1.7976931348623157e308, 1.7976931348623157e308], numpy.float64
-            )
+                [-1.7976931348623157e308, 1.7976931348623157e308],
+                numpy.float64,
+            ),
         )
 
 

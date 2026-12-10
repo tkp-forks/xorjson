@@ -1,21 +1,30 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2018-2026)
 
 import pytest
 
 import xorjson
 
-from .util import read_fixture_bytes
+from .util import (
+    SUPPORTS_BYTEARRAY,
+    SUPPORTS_MEMORYVIEW,
+    needs_data,
+    read_fixture_bytes,
+)
 
 
+@needs_data
 class TestJSONTestSuiteParsing:
     def _run_fail_json(self, filename, exc=xorjson.JSONDecodeError):
         data = read_fixture_bytes(filename, "parsing")
         with pytest.raises(exc):
             xorjson.loads(data)
-        with pytest.raises(exc):
-            xorjson.loads(bytearray(data))
-        with pytest.raises(exc):
-            xorjson.loads(memoryview(data))
+        if SUPPORTS_BYTEARRAY:
+            with pytest.raises(exc):
+                xorjson.loads(bytearray(data))
+        if SUPPORTS_MEMORYVIEW:
+            with pytest.raises(exc):
+                xorjson.loads(memoryview(data))
         try:
             decoded = data.decode("utf-8")
         except UnicodeDecodeError:
@@ -27,8 +36,10 @@ class TestJSONTestSuiteParsing:
     def _run_pass_json(self, filename, match=""):
         data = read_fixture_bytes(filename, "parsing")
         xorjson.loads(data)
-        xorjson.loads(bytearray(data))
-        xorjson.loads(memoryview(data))
+        if SUPPORTS_BYTEARRAY:
+            xorjson.loads(bytearray(data))
+        if SUPPORTS_MEMORYVIEW:
+            xorjson.loads(memoryview(data))
         xorjson.loads(data.decode("utf-8"))
 
     def test_y_array_arraysWithSpace(self):
@@ -1134,7 +1145,7 @@ class TestJSONTestSuiteParsing:
         n_object_lone_continuation_byte_in_key_and_trailing_comma.json
         """
         self._run_fail_json(
-            "n_object_lone_continuation_byte_in_key_and_trailing_comma.json"
+            "n_object_lone_continuation_byte_in_key_and_trailing_comma.json",
         )
 
     def test_n_object_missing_col(self):
@@ -1933,11 +1944,7 @@ class TestJSONTestSuiteParsing:
         """
         i_structure_500_nested_arrays.json
         """
-        try:
-            self._run_pass_json("i_structure_500_nested_arrays.json.xz")
-        except xorjson.JSONDecodeError:
-            # fails on serde, passes on yyjson
-            pass
+        self._run_pass_json("i_structure_500_nested_arrays.json.xz")
 
     def test_i_structure_UTF_8_BOM_empty_object(self):
         """

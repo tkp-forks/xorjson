@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# Copyright ijl (2019-2024), Aarni Koskela (2021)
 
 import io
 import json
@@ -9,14 +10,12 @@ import sys
 from pathlib import Path
 from timeit import timeit
 
-import rapidjson
-import simplejson
-import ujson
 from tabulate import tabulate
 
 import xorjson
 
-os.sched_setaffinity(os.getpid(), {0, 1})
+if hasattr(os, "sched_setaffinity"):
+    os.sched_setaffinity(os.getpid(), {0, 1})
 
 
 dirname = os.path.join(os.path.dirname(__file__), "..", "data")
@@ -37,7 +36,7 @@ data = read_fixture_obj(f"{filename}.json.xz")
 
 headers = ("Library", "compact (ms)", "pretty (ms)", "vs. xorjson")
 
-LIBRARIES = ("xorjson", "ujson", "rapidjson", "simplejson", "json")
+LIBRARIES = ("xorjson", "json")
 
 output_in_kib_compact = len(xorjson.dumps(data)) / 1024
 output_in_kib_pretty = len(xorjson.dumps(data, option=xorjson.OPT_INDENT_2)) / 1024
@@ -73,30 +72,6 @@ for lib_name in LIBRARIES:
             number=ITERATIONS,
         )
         correct = test_correctness(json.dumps(data, indent=2).encode("utf-8"))
-    elif lib_name == "simplejson":
-        time_compact = timeit(
-            lambda: simplejson.dumps(data).encode("utf-8"),
-            number=ITERATIONS,
-        )
-        time_pretty = timeit(
-            lambda: simplejson.dumps(data, indent=2).encode("utf-8"),
-            number=ITERATIONS,
-        )
-        correct = test_correctness(simplejson.dumps(data, indent=2).encode("utf-8"))
-    elif lib_name == "ujson":
-        time_compact = timeit(
-            lambda: ujson.dumps(data).encode("utf-8"),
-            number=ITERATIONS,
-        )
-        time_pretty = timeit(
-            lambda: ujson.dumps(data, indent=2).encode("utf-8"),
-            number=ITERATIONS,
-        )
-        correct = test_correctness(ujson.dumps(data, indent=2).encode("utf-8"))
-    elif lib_name == "rapidjson":
-        time_compact = timeit(lambda: rapidjson.dumps(data), number=ITERATIONS)
-        time_pretty = timeit(lambda: rapidjson.dumps(data, indent=2), number=ITERATIONS)
-        correct = test_correctness(rapidjson.dumps(data, indent=2))
     elif lib_name == "xorjson":
         time_compact = timeit(lambda: xorjson.dumps(data), number=ITERATIONS)
         time_pretty = timeit(

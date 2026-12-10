@@ -1,15 +1,45 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2023-2025)
+
+import subprocess
+import sys
 
 import pytest
 
 import xorjson
 
 try:
-    import pandas
+    import pandas as pd
 except ImportError:
-    pandas = None  # type: ignore
+    pd = None  # type: ignore
 
-from .util import read_fixture_bytes
+from .util import needs_data, read_fixture_bytes
+
+
+def test_fragment_type_stays_alive_after_exports_removed():
+    script = """\
+import gc
+import sys
+import weakref
+import xorjson
+fragment_type = xorjson.Fragment
+weak = weakref.ref(fragment_type)
+del xorjson.Fragment
+del sys.modules['xorjson.xorjson'].Fragment
+del fragment_type
+gc.collect()
+assert weak() is not None
+try:
+    xorjson.dumps(object())
+except TypeError:
+    pass
+else:
+    raise AssertionError('expected TypeError')
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
 
 
 class TestFragment:
@@ -49,7 +79,7 @@ class TestFragment:
     def test_fragment_fragment_str_array(self):
         n = 8096
         obj = [xorjson.Fragment('"🐈"')] * n
-        ref = b"[" + b",".join((b'"\xf0\x9f\x90\x88"' for _ in range(0, n))) + b"]"
+        ref = b"[" + b",".join(b'"\xf0\x9f\x90\x88"' for _ in range(n)) + b"]"
         assert xorjson.dumps(obj) == ref
 
     def test_fragment_fragment_str_invalid(self):
@@ -80,7 +110,7 @@ class TestFragment:
             xorjson.dumps(xorjson.Fragment(b"{}", contents=b"{}"))  # type: ignore
 
 
-@pytest.mark.skipif(pandas is None, reason="pandas is not installed")
+@pytest.mark.skipif(pd is None, reason="pandas is not installed")
 class TestFragmentPandas:
     def test_fragment_pandas(self):
         """
@@ -88,17 +118,18 @@ class TestFragmentPandas:
         """
 
         def default(value):
-            if isinstance(value, pandas.DataFrame):
+            if isinstance(value, pd.DataFrame):
                 return xorjson.Fragment(value.to_json(orient="records"))
             raise TypeError
 
-        val = pandas.DataFrame({"foo": [1, 2, 3], "bar": [4, 5, 6]})
+        val = pd.DataFrame({"foo": [1, 2, 3], "bar": [4, 5, 6]})
         assert (
             xorjson.dumps({"data": val}, default=default)
             == b'{"data":[{"foo":1,"bar":4},{"foo":2,"bar":5},{"foo":3,"bar":6}]}'
         )
 
 
+@needs_data
 class TestFragmentParsing:
     def _run_test(self, filename: str):
         data = read_fixture_bytes(filename, "parsing")

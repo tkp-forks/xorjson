@@ -1,9 +1,6 @@
-memory-profiler
-pandas; python_version<"3.13"
+memory-profiler; python_version<"3.15" and implementation_name=="cpython"
+pandas; python_version<"3.15" and implementation_name=="cpython"
 pytest-benchmark
 pytest-random-order
-python-rapidjson
-seaborn; python_version<"3.13"
-simplejson
+seaborn; python_version<"3.15" and implementation_name=="cpython"
 tabulate
-ujson

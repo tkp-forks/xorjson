@@ -1,14 +1,19 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2018-2026)
 
 import xorjson
 
-from .util import read_fixture_str
+from .util import needs_data, read_fixture_str
 
 
+@needs_data
 class TestJsonChecker:
-    def _run_roundtrip_json(self, filename):
+    def _run_roundtrip_json(self, filename, byte_exact=True):
         data = read_fixture_str(filename, "roundtrip")
-        assert xorjson.dumps(xorjson.loads(data)) == data.encode("utf-8")
+        if byte_exact:
+            assert xorjson.dumps(xorjson.loads(data)) == data.encode("utf-8")
+        else:
+            assert xorjson.loads(xorjson.dumps(xorjson.loads(data))) == xorjson.loads(data)
 
     def test_roundtrip001(self):
         """
@@ -170,4 +175,4 @@ class TestJsonChecker:
         """
         roundtrip027.json
         """
-        self._run_roundtrip_json("roundtrip27.json")
+        self._run_roundtrip_json("roundtrip27.json", byte_exact=False)

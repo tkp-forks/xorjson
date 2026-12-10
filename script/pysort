@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# Copyright ijl (2019-2024), Aarni Koskela (2021)
 
 import io
 import json
@@ -8,14 +9,12 @@ import os
 from pathlib import Path
 from timeit import timeit
 
-import rapidjson
-import simplejson
-import ujson
 from tabulate import tabulate
 
 import xorjson
 
-os.sched_setaffinity(os.getpid(), {0, 1})
+if hasattr(os, "sched_setaffinity"):
+    os.sched_setaffinity(os.getpid(), {0, 1})
 
 
 dirname = os.path.join(os.path.dirname(__file__), "..", "data")
@@ -34,7 +33,7 @@ data = read_fixture_obj("twitter.json.xz")
 
 headers = ("Library", "unsorted (ms)", "sorted (ms)", "vs. xorjson")
 
-LIBRARIES = ("xorjson", "ujson", "rapidjson", "simplejson", "json")
+LIBRARIES = ("xorjson", "json")
 
 ITERATIONS = 500
 
@@ -54,33 +53,6 @@ for lib_name in LIBRARIES:
         )
         time_sorted = timeit(
             lambda: json.dumps(data, sort_keys=True).encode("utf-8"),
-            number=ITERATIONS,
-        )
-    elif lib_name == "simplejson":
-        time_unsorted = timeit(
-            lambda: simplejson.dumps(data).encode("utf-8"),
-            number=ITERATIONS,
-        )
-        time_sorted = timeit(
-            lambda: simplejson.dumps(data, sort_keys=True).encode("utf-8"),
-            number=ITERATIONS,
-        )
-    elif lib_name == "ujson":
-        time_unsorted = timeit(
-            lambda: ujson.dumps(data).encode("utf-8"),
-            number=ITERATIONS,
-        )
-        time_sorted = timeit(
-            lambda: ujson.dumps(data, sort_keys=True).encode("utf-8"),
-            number=ITERATIONS,
-        )
-    elif lib_name == "rapidjson":
-        time_unsorted = timeit(
-            lambda: rapidjson.dumps(data).encode("utf-8"),
-            number=ITERATIONS,
-        )
-        time_sorted = timeit(
-            lambda: rapidjson.dumps(data, sort_keys=True).encode("utf-8"),
             number=ITERATIONS,
         )
     elif lib_name == "xorjson":
@@ -109,7 +81,7 @@ for lib_name in LIBRARIES:
             f"{time_unsorted:,.2f}" if time_unsorted else "",
             f"{time_sorted:,.2f}" if time_sorted else "",
             f"{compared_to_xorjson:,.1f}" if compared_to_xorjson else "",
-        )
+        ),
     )
 
 buf = io.StringIO()

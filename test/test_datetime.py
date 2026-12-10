@@ -1,6 +1,10 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2019-2026)
 
 import datetime
+import os
+import subprocess
+import sys
 
 import pytest
 
@@ -33,6 +37,33 @@ AMSTERDAM_1937_DATETIMES = (
     b'["1937-01-01T12:00:27.000087+00:20"]',  # tzinfo<2022b and an example in RFC 3339
     b'["1937-01-01T12:00:27.000087+00:00"]',  # tzinfo>=2022b
 )
+
+
+def test_timezone_callback_releases_datetime_owner():
+    script = """\
+from datetime import datetime, timedelta, tzinfo
+import xorjson
+items = []
+class Timezone(tzinfo):
+    def __getattribute__(self, name):
+        if name == 'convert':
+            items.clear()
+        return super().__getattribute__(name)
+    def utcoffset(self, dt):
+        return timedelta(0)
+    def dst(self, dt):
+        return timedelta(0)
+items.append(datetime(2026, 1, 1, tzinfo=Timezone()))
+assert xorjson.dumps(items) == b'["2026-01-01T00:00:00+00:00"]'
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**os.environ, "PYTHONMALLOC": "debug"},
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
 
 AMSTERDAM_1937_DATETIMES_WITH_Z = (
     b'["1937-01-01T12:00:27.000087+00:20"]',
@@ -73,6 +104,20 @@ class TestDatetime:
             )
             == b'["0001-01-01T00:00:00+00:00"]'
         )
+
+    def test_datetime_min_invalid(self):
+        """
+        datetime.datetime min range invalid
+        """
+        with pytest.raises(ValueError):
+            datetime.datetime(-1, 1, 1, 0, 0, 0, 0)
+
+    def test_datetime_max_invalid(self):
+        """
+        datetime.datetime max range invalid
+        """
+        with pytest.raises(ValueError):
+            datetime.datetime(10000, 1, 1, 0, 0, 0, 0)
 
     def test_datetime_max(self):
         """
@@ -119,8 +164,15 @@ class TestDatetime:
             xorjson.dumps(
                 [
                     datetime.datetime(
-                        2018, 1, 1, 2, 3, 4, 0, tzinfo=tz.gettz("Asia/Shanghai")
-                    )
+                        2018,
+                        1,
+                        1,
+                        2,
+                        3,
+                        4,
+                        0,
+                        tzinfo=tz.gettz("Asia/Shanghai"),
+                    ),
                 ],
                 option=xorjson.OPT_NAIVE_UTC,
             )
@@ -135,9 +187,16 @@ class TestDatetime:
             xorjson.dumps(
                 [
                     datetime.datetime(
-                        2018, 6, 1, 2, 3, 4, 0, tzinfo=datetime.timezone.utc
-                    )
-                ]
+                        2018,
+                        6,
+                        1,
+                        2,
+                        3,
+                        4,
+                        0,
+                        tzinfo=datetime.timezone.utc,
+                    ),
+                ],
             )
             == b'["2018-06-01T02:03:04+00:00"]'
         )
@@ -161,9 +220,16 @@ class TestDatetime:
             xorjson.dumps(
                 [
                     datetime.datetime(
-                        2018, 6, 1, 2, 3, 4, 0, tzinfo=zoneinfo.ZoneInfo("UTC")
-                    )
-                ]
+                        2018,
+                        6,
+                        1,
+                        2,
+                        3,
+                        4,
+                        0,
+                        tzinfo=zoneinfo.ZoneInfo("UTC"),
+                    ),
+                ],
             )
             == b'["2018-06-01T02:03:04+00:00"]'
         )
@@ -182,8 +248,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=zoneinfo.ZoneInfo("Asia/Shanghai"),
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-01-01T02:03:04+08:00"]'
         )
@@ -202,8 +268,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=zoneinfo.ZoneInfo("America/New_York"),
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-06-01T02:03:04-04:00"]'
         )
@@ -215,7 +281,7 @@ class TestDatetime:
         """
         assert (
             xorjson.dumps(
-                [datetime.datetime(2018, 6, 1, 2, 3, 4, 0, tzinfo=pendulum.UTC)]
+                [datetime.datetime(2018, 6, 1, 2, 3, 4, 0, tzinfo=pendulum.UTC)],
             )
             == b'["2018-06-01T02:03:04+00:00"]'
         )
@@ -229,9 +295,16 @@ class TestDatetime:
             xorjson.dumps(
                 [
                     datetime.datetime(
-                        2018, 1, 1, 2, 3, 4, 0, tzinfo=tz.gettz("Asia/Shanghai")
-                    )
-                ]
+                        2018,
+                        1,
+                        1,
+                        2,
+                        3,
+                        4,
+                        0,
+                        tzinfo=tz.gettz("Asia/Shanghai"),
+                    ),
+                ],
             )
             == b'["2018-01-01T02:03:04+08:00"]'
         )
@@ -245,9 +318,16 @@ class TestDatetime:
             xorjson.dumps(
                 [
                     datetime.datetime(
-                        2018, 1, 1, 2, 3, 4, 0, tzinfo=pytz.timezone("Asia/Shanghai")
-                    )
-                ]
+                        2018,
+                        1,
+                        1,
+                        2,
+                        3,
+                        4,
+                        0,
+                        tzinfo=pytz.timezone("Asia/Shanghai"),
+                    ),
+                ],
             )
             == b'["2018-01-01T02:03:04+08:00"]'
         )
@@ -269,8 +349,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=pendulum.timezone("Asia/Shanghai"),  # type: ignore
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-01-01T02:03:04+08:00"]'
         )
@@ -284,9 +364,16 @@ class TestDatetime:
             xorjson.dumps(
                 [
                     datetime.datetime(
-                        2018, 6, 1, 2, 3, 4, 0, tzinfo=pytz.timezone("America/New_York")
-                    )
-                ]
+                        2018,
+                        6,
+                        1,
+                        2,
+                        3,
+                        4,
+                        0,
+                        tzinfo=pytz.timezone("America/New_York"),
+                    ),
+                ],
             )
             == b'["2018-06-01T02:03:04-04:00"]'
         )
@@ -308,8 +395,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=pendulum.timezone("America/New_York"),  # type: ignore
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-06-01T02:03:04-04:00"]'
         )
@@ -331,8 +418,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=zoneinfo.ZoneInfo("America/New_York"),
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-12-01T02:03:04-05:00"]'
         )
@@ -354,8 +441,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=pytz.timezone("America/New_York"),
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-12-01T02:03:04-05:00"]'
         )
@@ -377,8 +464,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=pendulum.timezone("America/New_York"),  # type: ignore
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-12-01T02:03:04-05:00"]'
         )
@@ -400,8 +487,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=zoneinfo.ZoneInfo("Australia/Adelaide"),
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-12-01T02:03:04+10:30"]'
         )
@@ -423,8 +510,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=pytz.timezone("Australia/Adelaide"),
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-12-01T02:03:04+10:30"]'
         )
@@ -446,8 +533,8 @@ class TestDatetime:
                         4,
                         0,
                         tzinfo=pendulum.timezone("Australia/Adelaide"),  # type: ignore
-                    )
-                ]
+                    ),
+                ],
             )
             == b'["2018-12-01T02:03:04+10:30"]'
         )
@@ -471,8 +558,8 @@ class TestDatetime:
                         27,
                         87,
                         tzinfo=pendulum.timezone("Europe/Amsterdam"),  # type: ignore
-                    )
-                ]
+                    ),
+                ],
             )
             in AMSTERDAM_1937_DATETIMES
         )
@@ -496,8 +583,8 @@ class TestDatetime:
                         27,
                         87,
                         tzinfo=zoneinfo.ZoneInfo("Europe/Amsterdam"),
-                    )
-                ]
+                    ),
+                ],
             )
             in AMSTERDAM_1937_DATETIMES
         )
@@ -521,8 +608,8 @@ class TestDatetime:
                         27,
                         87,
                         tzinfo=pytz.timezone("Europe/Amsterdam"),
-                    )
-                ]
+                    ),
+                ],
             )
             in AMSTERDAM_1937_DATETIMES
         )
@@ -538,9 +625,16 @@ class TestDatetime:
             xorjson.dumps(
                 [
                     datetime.datetime(
-                        1937, 1, 1, 12, 0, 27, 87, tzinfo=tz.gettz("Europe/Amsterdam")
-                    )
-                ]
+                        1937,
+                        1,
+                        1,
+                        12,
+                        0,
+                        27,
+                        87,
+                        tzinfo=tz.gettz("Europe/Amsterdam"),
+                    ),
+                ],
             )
             in AMSTERDAM_1937_DATETIMES
         )
@@ -593,7 +687,8 @@ class TestDatetime:
         """
         assert (
             xorjson.dumps(
-                [datetime.time(2, 3, 4, 123)], option=xorjson.OPT_OMIT_MICROSECONDS
+                [datetime.time(2, 3, 4, 123)],
+                option=xorjson.OPT_OMIT_MICROSECONDS,
             )
             == b'["02:03:04"]'
         )
@@ -630,7 +725,8 @@ class TestDatetime:
         """
         assert (
             xorjson.dumps(
-                [datetime.datetime(2000, 1, 1, 2, 3, 4, 123)], option=xorjson.OPT_UTC_Z
+                [datetime.datetime(2000, 1, 1, 2, 3, 4, 123)],
+                option=xorjson.OPT_UTC_Z,
             )
             == b'["2000-01-01T02:03:04.000123"]'
         )
@@ -644,8 +740,15 @@ class TestDatetime:
             xorjson.dumps(
                 [
                     datetime.datetime(
-                        2000, 1, 1, 0, 0, 0, 1, tzinfo=datetime.timezone.utc
-                    )
+                        2000,
+                        1,
+                        1,
+                        0,
+                        0,
+                        0,
+                        1,
+                        tzinfo=datetime.timezone.utc,
+                    ),
                 ],
                 option=xorjson.OPT_UTC_Z,
             )
@@ -655,8 +758,15 @@ class TestDatetime:
             xorjson.dumps(
                 [
                     datetime.datetime(
-                        1937, 1, 1, 12, 0, 27, 87, tzinfo=tz.gettz("Europe/Amsterdam")
-                    )
+                        1937,
+                        1,
+                        1,
+                        12,
+                        0,
+                        27,
+                        87,
+                        tzinfo=tz.gettz("Europe/Amsterdam"),
+                    ),
                 ],
                 option=xorjson.OPT_UTC_Z,
             )
@@ -695,8 +805,7 @@ class TestDate:
         datetime.date MAXYEAR
         """
         assert (
-            xorjson.dumps([datetime.date(datetime.MAXYEAR, 12, 31)])
-            == b'["9999-12-31"]'
+            xorjson.dumps([datetime.date(datetime.MAXYEAR, 12, 31)]) == b'["9999-12-31"]'
         )
 
     def test_date_three_digits(self):
@@ -739,9 +848,13 @@ class TestTime:
             xorjson.dumps(
                 [
                     datetime.time(
-                        12, 15, 59, 111, tzinfo=zoneinfo.ZoneInfo("Asia/Shanghai")
-                    )
-                ]
+                        12,
+                        15,
+                        59,
+                        111,
+                        tzinfo=zoneinfo.ZoneInfo("Asia/Shanghai"),
+                    ),
+                ],
             )
 
     def test_time_microsecond_max(self):
@@ -761,19 +874,22 @@ class TestDateclassPassthrough:
     def test_passthrough_datetime(self):
         with pytest.raises(xorjson.JSONEncodeError):
             xorjson.dumps(
-                datetime.datetime(1970, 1, 1), option=xorjson.OPT_PASSTHROUGH_DATETIME
+                datetime.datetime(1970, 1, 1),
+                option=xorjson.OPT_PASSTHROUGH_DATETIME,
             )
 
     def test_passthrough_date(self):
         with pytest.raises(xorjson.JSONEncodeError):
             xorjson.dumps(
-                datetime.date(1970, 1, 1), option=xorjson.OPT_PASSTHROUGH_DATETIME
+                datetime.date(1970, 1, 1),
+                option=xorjson.OPT_PASSTHROUGH_DATETIME,
             )
 
     def test_passthrough_time(self):
         with pytest.raises(xorjson.JSONEncodeError):
             xorjson.dumps(
-                datetime.time(12, 0, 0), option=xorjson.OPT_PASSTHROUGH_DATETIME
+                datetime.time(12, 0, 0),
+                option=xorjson.OPT_PASSTHROUGH_DATETIME,
             )
 
     def test_passthrough_datetime_default(self):

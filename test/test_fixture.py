@@ -1,12 +1,14 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2018-2025)
 
 import pytest
 
 import xorjson
 
-from .util import read_fixture_bytes, read_fixture_str
+from .util import needs_data, read_fixture_bytes, read_fixture_str
 
 
+@needs_data
 class TestFixture:
     def test_twitter(self):
         """
@@ -16,6 +18,7 @@ class TestFixture:
         read = xorjson.loads(val)
         assert xorjson.loads(xorjson.dumps(read)) == read
 
+    @needs_data
     def test_canada(self):
         """
         loads(), dumps() canada.json

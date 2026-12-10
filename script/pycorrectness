@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2019-2025)
 
 import collections
 import io
+import json
 import lzma
 import os
 from pathlib import Path
@@ -13,7 +15,13 @@ import xorjson
 
 dirname = os.path.join(os.path.dirname(__file__), "..", "data")
 
-LIBRARIES = ["xorjson", "ujson", "rapidjson", "simplejson", "json"]
+LIBRARIES = ["xorjson", "json"]
+
+
+LIBRARY_FUNC_MAP = {
+    "xorjson": xorjson.loads,
+    "json": json.loads,
+}
 
 
 def read_fixture_bytes(filename, subdir=None):
@@ -43,29 +51,30 @@ JSONCHECKER = {
 RESULTS = collections.defaultdict(dict)
 
 
-def test_passed(library, fixture):
+def test_passed(libname, fixture):
     passed = []
+    loads = LIBRARY_FUNC_MAP[libname]
     try:
-        passed.append(library.loads(fixture) == xorjson.loads(fixture))
+        passed.append(loads(fixture) == xorjson.loads(fixture))
         passed.append(
-            library.loads(fixture.decode("utf-8"))
-            == xorjson.loads(fixture.decode("utf-8"))
+            loads(fixture.decode("utf-8")) == xorjson.loads(fixture.decode("utf-8")),
         )
     except Exception:
         passed.append(False)
     return all(passed)
 
 
-def test_failed(library, fixture):
+def test_failed(libname, fixture):
     rejected_as_bytes = False
+    loads = LIBRARY_FUNC_MAP[libname]
     try:
-        library.loads(fixture)
+        loads(fixture)
     except Exception:
         rejected_as_bytes = True
 
     rejected_as_str = False
     try:
-        library.loads(fixture.decode("utf-8"))
+        loads(fixture.decode("utf-8"))
     except Exception:
         rejected_as_str = True
     return rejected_as_bytes and rejected_as_str
@@ -96,17 +105,16 @@ def should_fail(filename):
 
 
 for libname in LIBRARIES:
-    library = __import__(libname)
     for fixture_set in (PARSING, JSONCHECKER):
         for filename, fixture in fixture_set.items():
             if should_pass(filename):
-                res = test_passed(library, fixture)
+                res = test_passed(libname, fixture)
                 RESULTS[filename][libname] = res
                 if not res:
                     MISTAKEN_PASSES[libname] += 1
 
             elif should_fail(filename):
-                res = test_failed(library, fixture)
+                res = test_failed(libname, fixture)
                 RESULTS[filename][libname] = res
                 if not res:
                     MISTAKEN_FAILS[libname] += 1
@@ -131,7 +139,7 @@ for filename in FILENAMES:
     tab_results.append(entry)
 
 buf = io.StringIO()
-buf.write(tabulate(tab_results, ["Fixture"] + LIBRARIES, tablefmt="github"))
+buf.write(tabulate(tab_results, ["Fixture", *LIBRARIES], tablefmt="github"))
 buf.write("\n")
 print(buf.getvalue())
 
@@ -150,7 +158,7 @@ buf.write(
             "Valid JSON documents not deserialized",
         ],
         tablefmt="github",
-    )
+    ),
 )
 buf.write("\n")
 print(buf.getvalue())

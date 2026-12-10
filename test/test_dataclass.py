@@ -1,10 +1,13 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2019-2026)
 
 import abc
+import subprocess
+import sys
 import uuid
 from dataclasses import InitVar, asdict, dataclass, field
 from enum import Enum
-from typing import ClassVar, Dict, Optional
+from typing import ClassVar, Optional
 
 import pytest
 
@@ -35,7 +38,7 @@ class Dataclass1:
 
 @dataclass
 class Dataclass2:
-    name: Optional[str] = field(default="?")
+    name: str | None = field(default="?")
 
 
 @dataclass
@@ -63,7 +66,7 @@ class Datasubclass(Dataclass1):
 
 @dataclass
 class Slotsdataclass:
-    __slots__ = ("a", "b", "_c", "d")
+    __slots__ = ("_c", "a", "b", "d")
     a: str
     b: int
     _c: str
@@ -82,7 +85,7 @@ class UnsortedDataclass:
     c: int
     b: int
     a: int
-    d: Optional[Dict]
+    d: dict | None
 
 
 @dataclass
@@ -114,6 +117,47 @@ class ConcreteAbc(AbstractBase):
 
 
 class TestDataclass:
+    def test_slotted_fresh_getter_result_stays_alive(self):
+        script = """
+from dataclasses import dataclass
+import xorjson
+
+@dataclass(slots=True)
+class Item:
+    value: int = 0
+
+    def __getattribute__(self, name):
+        if name == "value":
+            return int("12345678901234567890")
+        return object.__getattribute__(self, name)
+
+print(xorjson.dumps(Item()), flush=True)
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, check=False
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "b'{\"value\":12345678901234567890}'\n"
+
+    def test_slotted_property_error_does_not_crash(self):
+        script = """
+from dataclasses import dataclass
+import xorjson
+
+@dataclass(slots=True)
+class Item:
+    value: int = 7
+
+item = Item()
+Item.value = property(lambda self: (_ for _ in ()).throw(AttributeError("getter failed")))
+xorjson.dumps(item)
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, check=False
+        )
+        assert result.returncode != 0
+        assert "getter failed" in result.stderr
+
     def test_dataclass(self):
         """
         dumps() dataclass
@@ -214,7 +258,8 @@ class TestDataclass:
                 return __obj.value
 
         obj = Defaultdataclass(
-            uuid.UUID("808989c0-00d5-48a8-b5c4-c804bf9032f2"), AnEnum.ONE
+            uuid.UUID("808989c0-00d5-48a8-b5c4-c804bf9032f2"),
+            AnEnum.ONE,
         )
         assert (
             xorjson.dumps(obj, default=default)
@@ -269,7 +314,8 @@ class TestDataclassPassthrough:
             xorjson.dumps(obj, option=xorjson.OPT_PASSTHROUGH_DATACLASS)
         with pytest.raises(xorjson.JSONEncodeError):
             xorjson.dumps(
-                InitDataclass("zxc", "vbn"), option=xorjson.OPT_PASSTHROUGH_DATACLASS
+                InitDataclass("zxc", "vbn"),
+                option=xorjson.OPT_PASSTHROUGH_DATACLASS,
             )
 
     def test_dataclass_passthrough_default(self):
@@ -288,9 +334,7 @@ class TestDataclassPassthrough:
             raise TypeError
 
         assert (
-            xorjson.dumps(
-                obj, option=xorjson.OPT_PASSTHROUGH_DATACLASS, default=default
-            )
+            xorjson.dumps(obj, option=xorjson.OPT_PASSTHROUGH_DATACLASS, default=default)
             == b'{"name":"a","number":1}'
         )
 
