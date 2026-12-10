@@ -40,11 +40,6 @@ MACOS_UNIVERSAL2 = [
     "macosx_10_15_x86_64.macosx_11_0_arm64.macosx_10_15_universal2",
 ]
 
-MUSLLINUX = [
-    "musllinux_1_2_aarch64",
-    "musllinux_1_2_x86_64",
-]
-
 WIN_AMD64 = [
     "win_amd64",
 ]
@@ -64,7 +59,6 @@ wheels_matrix = set()
 for abi in ABIS:
     tags = []
     tags.extend(MACOS_UNIVERSAL2)
-    tags.extend(MUSLLINUX)
     tags.extend(WIN_AMD64)
 
     if abi > "cp310-cp310":
