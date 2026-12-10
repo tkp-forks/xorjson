@@ -130,14 +130,24 @@ pub(crate) fn pyobject_to_string(
             }
             ObType::Str => non_str_str(PyStrRef::from_ptr_unchecked(key)),
             ObType::StrSubclass => non_str_str_subclass(PyStrSubclassRef::from_ptr_unchecked(key)),
+            ObType::Unknown => {
+                let key_str = unsafe { crate::ffi::PyObject_Str(key) };
+                if key_str.is_null() {
+                    return Err(SerializeError::DictKeyInvalidType);
+                }
+                let ret = pyobject_to_string(key_str, opts);
+                unsafe {
+                    crate::ffi::Py_DECREF(key_str);
+                }
+                ret
+            }
             ObType::Tuple
             | ObType::NumpyScalar
             | ObType::NumpyArray
             | ObType::Dict
             | ObType::List
             | ObType::Dataclass
-            | ObType::Fragment
-            | ObType::Unknown => Err(SerializeError::DictKeyInvalidType),
+            | ObType::Fragment => Err(SerializeError::DictKeyInvalidType),
         }
     }
 }
