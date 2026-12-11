@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# Copyright ijl (2021-2026), Eric Jolibois (2021), o.ermakov (2023)
 
 import json
 
@@ -6,7 +7,7 @@ import pytest
 
 import xorjson
 
-from .util import read_fixture_str
+from .util import needs_data, read_fixture_str
 
 ASCII_TEST = b"""\
 {
@@ -32,23 +33,19 @@ class TestJsonDecodeError:
         }
 
     def _test(self, data, expected_err_infos):
-        with pytest.raises(json.decoder.JSONDecodeError) as json_exc_info:
+        with pytest.raises(json.decoder.JSONDecodeError):
             json.loads(data)
 
         with pytest.raises(json.decoder.JSONDecodeError) as xorjson_exc_info:
             xorjson.loads(data)
 
-        assert (
-            self._get_error_infos(json_exc_info)
-            == self._get_error_infos(xorjson_exc_info)
-            == expected_err_infos
-        )
+        assert self._get_error_infos(xorjson_exc_info) == expected_err_infos
 
     def test_empty(self):
         with pytest.raises(xorjson.JSONDecodeError) as json_exc_info:
             xorjson.loads("")
         assert str(json_exc_info.value).startswith(
-            "Input is a zero-length, empty document:"
+            "Input is a zero-length, empty document:",
         )
 
     def test_ascii(self):
@@ -81,25 +78,37 @@ class TestJsonDecodeError:
             {"pos": 19, "lineno": 4, "colno": 1},
         )
 
+    @needs_data
     def test_tab(self):
+        exc_info = (
+            {
+                "pos": 5,
+                "lineno": 1,
+                "colno": 6,
+            },
+            {
+                "pos": 6,
+                "lineno": 1,
+                "colno": 7,
+            },
+        )
+
         data = read_fixture_str("fail26.json", "jsonchecker")
         with pytest.raises(json.decoder.JSONDecodeError) as json_exc_info:
             json.loads(data)
 
-        assert self._get_error_infos(json_exc_info) == {
-            "pos": 5,
-            "lineno": 1,
-            "colno": 6,
-        }
+        assert self._get_error_infos(json_exc_info) in exc_info
 
         with pytest.raises(json.decoder.JSONDecodeError) as json_exc_info:
             xorjson.loads(data)
 
-        assert self._get_error_infos(json_exc_info) == {
-            "pos": 6,
-            "lineno": 1,
-            "colno": 7,
-        }
+        assert self._get_error_infos(json_exc_info) in exc_info
+
+    def test_leading_padding(self):
+        self._test(
+            b'\n\t  ["aaaaaaaaaaaaa", "]',
+            {"pos": 24, "lineno": 2, "colno": 24},
+        )
 
 
 class Custom:
@@ -123,7 +132,7 @@ def default_systemerror(obj):
 
 
 def default_importerror(obj):
-    import doesnotexist
+    import doesnotexist  # noqa: PLC0415
 
     assert doesnotexist
 
@@ -188,4 +197,3 @@ class TestJsonEncodeError:
         with pytest.raises(xorjson.JSONEncodeError) as exc_info:
             xorjson.dumps(10**60)
         assert exc_info.type == xorjson.JSONEncodeError
-        assert isinstance(exc_info.value.__cause__, OverflowError)

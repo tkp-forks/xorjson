@@ -1,10 +1,12 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2020-2025)
 
 import xorjson
 
-from .util import read_fixture_obj
+from .util import needs_data, read_fixture_obj
 
 
+@needs_data
 class TestDictSortKeys:
     # citm_catalog is already sorted
     def test_twitter_sorted(self):

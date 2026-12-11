@@ -1,10 +1,5 @@
 -r bench/requirements.txt
 -r integration/requirements.txt
+-r requirements-lint.txt
 -r test/requirements.txt
-maturin
-mypy==1.10.0
-ruff==0.4.8
-types-python-dateutil
-types-pytz
-types-simplejson
-types-ujson
+maturin>=1.10,<2

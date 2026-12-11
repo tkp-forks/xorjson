@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: (Apache-2.0 OR MIT)
+// Copyright ijl (2021-2026), Baul (2020)
 
+use crate::ffi::{Py_buffer, Py_hash_t, Py_ssize_t, PyObject, PyVarObject};
 use core::ffi::c_int;
-use pyo3_ffi::*;
 
 #[repr(C)]
-pub struct _PyManagedBufferObject {
-    pub ob_base: *mut pyo3_ffi::PyObject,
+pub(crate) struct _PyManagedBufferObject {
+    pub ob_base: *mut PyObject,
     pub flags: c_int,
     pub exports: Py_ssize_t,
     pub master: *mut Py_buffer,
 }
 
 #[repr(C)]
-pub struct PyMemoryViewObject {
+pub(crate) struct PyMemoryViewObject {
     pub ob_base: PyVarObject,
     pub mbuf: *mut _PyManagedBufferObject,
     pub hash: Py_hash_t,
@@ -25,6 +26,12 @@ pub struct PyMemoryViewObject {
 
 #[allow(non_snake_case)]
 #[inline(always)]
-pub unsafe fn PyMemoryView_GET_BUFFER(op: *mut PyObject) -> *const Py_buffer {
-    &(*op.cast::<PyMemoryViewObject>()).view
+pub(crate) unsafe fn PyMemoryView_GET_BUFFER(op: *mut PyObject) -> *const Py_buffer {
+    unsafe { &raw const (*op.cast::<PyMemoryViewObject>()).view }
+}
+
+#[allow(non_snake_case)]
+#[inline(always)]
+pub(crate) unsafe fn PyMemoryView_IsReleased(op: *mut PyObject) -> bool {
+    unsafe { (*op.cast::<PyMemoryViewObject>()).flags & 0x001 != 0 }
 }

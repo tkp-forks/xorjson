@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# Copyright ijl (2019-2026), Rami Chowdhury (2020)
 
 import dataclasses
 import datetime
 import gc
 import random
-from typing import List
+
+from .util import SUPPORTS_MEMORYVIEW, numpy, pandas
 
 try:
     import pytz
@@ -15,19 +17,12 @@ try:
     import psutil
 except ImportError:
     psutil = None  # type: ignore
+
 import pytest
 
 import xorjson
 
-try:
-    import numpy
-except ImportError:
-    numpy = None  # type: ignore
-
-try:
-    import pandas
-except ImportError:
-    pandas = None  # type: ignore
+from .util import IS_FREETHREADING
 
 FIXTURE = '{"a":[81891289, 8919812.190129012], "b": false, "c": null, "d": "東京"}'
 
@@ -47,7 +42,7 @@ class Object:
     id: int
     updated_at: datetime.datetime
     name: str
-    members: List[Member]
+    members: list[Member]
 
 
 DATACLASS_FIXTURE = [
@@ -56,12 +51,15 @@ DATACLASS_FIXTURE = [
         datetime.datetime.now(datetime.timezone.utc)
         + datetime.timedelta(seconds=random.randint(0, 10000)),
         str(i) * 3,
-        [Member(j, True) for j in range(0, 10)],
+        [Member(j, True) for j in range(10)],
     )
     for i in range(100000, 101000)
 ]
 
 MAX_INCREASE = 4194304  # 4MiB
+
+if IS_FREETHREADING:
+    MAX_INCREASE *= 4
 
 
 class Unsupported:
@@ -86,6 +84,7 @@ class TestMemory:
         assert proc.memory_info().rss <= mem + MAX_INCREASE
 
     @pytest.mark.skipif(psutil is None, reason="psutil not installed")
+    @pytest.mark.skipif(SUPPORTS_MEMORYVIEW is False, reason="memoryview")
     def test_memory_loads_memoryview(self):
         """
         loads() memory leak using memoryview
@@ -229,7 +228,7 @@ class TestMemory:
         """
         proc = psutil.Process()
         gc.collect()
-        fixture = {"key_%s" % idx: "value" for idx in range(1024)}
+        fixture = {f"key_{idx}": "value" for idx in range(1024)}
         assert len(fixture) == 1024
         val = xorjson.dumps(fixture)
         loaded = xorjson.loads(val)
@@ -249,7 +248,7 @@ class TestMemory:
         """
         proc = psutil.Process()
         gc.collect()
-        fixture = numpy.random.rand(4, 4, 4)
+        fixture = numpy.random.rand(4, 4, 4)  # type: ignore
         val = xorjson.dumps(fixture, option=xorjson.OPT_SERIALIZE_NUMPY)
         assert val
         mem = proc.memory_info().rss
@@ -268,8 +267,8 @@ class TestMemory:
         """
         proc = psutil.Process()
         gc.collect()
-        numpy.random.rand(4, 4, 4)
-        df = pandas.Series(numpy.random.rand(4, 4, 4).tolist())
+        numpy.random.rand(4, 4, 4)  # type: ignore
+        df = pandas.Series(numpy.random.rand(4, 4, 4).tolist())  # type: ignore
         val = df.map(xorjson.dumps)
         assert not val.empty
         mem = proc.memory_info().rss

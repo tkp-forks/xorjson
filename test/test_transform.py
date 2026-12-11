@@ -1,16 +1,18 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2019-2025)
 
 import pytest
 
 import xorjson
 
-from .util import read_fixture_bytes
+from .util import needs_data, read_fixture_bytes
 
 
 def _read_file(filename):
     return read_fixture_bytes(filename, "transform").strip(b"\n").strip(b"\r")
 
 
+@needs_data
 class TestJSONTestSuiteTransform:
     def _pass_transform(self, filename, reference=None):
         data = _read_file(filename)
@@ -45,7 +47,7 @@ class TestJSONTestSuiteTransform:
         """
         # cannot serialize due to range
         assert xorjson.loads(_read_file("number_10000000000000000999.json")) == [
-            10000000000000000999
+            10000000000000000999,
         ]
 
     def test_number_1000000000000000(self):

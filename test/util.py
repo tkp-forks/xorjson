@@ -1,24 +1,51 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2018-2026)
 
 import lzma
 import os
+import sys
+import sysconfig
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
+
+IS_FREETHREADING = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+
+SUPPORTS_MEMORYVIEW = not IS_FREETHREADING
+
+SUPPORTS_BYTEARRAY = not IS_FREETHREADING
+
+SUPPORTS_GETREFCOUNT = sys.implementation == "cpython"
+
+SUPPORTS_FROZENDICT = sys.version_info.minor >= 15
+
+numpy = None  # type: ignore
+try:
+    import numpy  # type: ignore # noqa: F401
+except ImportError:
+    pass
+
+pandas = None  # type: ignore
+try:
+    import pandas  # type: ignore # noqa: F401
+except ImportError:
+    pass
+
+import pytest
 
 import xorjson
 
-dirname = os.path.join(os.path.dirname(__file__), "../data")
+data_dir = os.path.join(os.path.dirname(__file__), "../data")
 
-STR_CACHE: Dict[str, str] = {}
+STR_CACHE: dict[str, str] = {}
 
-OBJ_CACHE: Dict[str, Any] = {}
+OBJ_CACHE: dict[str, Any] = {}
 
 
 def read_fixture_bytes(filename, subdir=None):
     if subdir is None:
-        path = Path(dirname, filename)
+        path = Path(data_dir, filename)
     else:
-        path = Path(dirname, subdir, filename)
+        path = Path(data_dir, subdir, filename)
     if path.suffix == ".xz":
         contents = lzma.decompress(path.read_bytes())
     else:
@@ -36,3 +63,9 @@ def read_fixture_obj(filename):
     if filename not in OBJ_CACHE:
         OBJ_CACHE[filename] = xorjson.loads(read_fixture_str(filename))
     return OBJ_CACHE[filename]
+
+
+needs_data = pytest.mark.skipif(
+    not Path(data_dir).exists(),
+    reason="Test depends on ./data dir that contains fixtures",
+)

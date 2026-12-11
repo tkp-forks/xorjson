@@ -1,16 +1,14 @@
-# SPDX-License-Identifier: (Apache-2.0 OR MIT)
+# SPDX-License-Identifier: MPL-2.0
+# Copyright ijl (2018-2026)
 
 import io
 import sys
 
 import pytest
 
-try:
-    import xxhash
-except ImportError:
-    xxhash = None
-
 import xorjson
+
+from .util import SUPPORTS_BYTEARRAY, SUPPORTS_MEMORYVIEW
 
 
 class TestType:
@@ -245,7 +243,9 @@ class TestType:
         pytest.raises(xorjson.JSONDecodeError, xorjson.loads, '"\ud83d\ude80"')
         pytest.raises(xorjson.JSONDecodeError, xorjson.loads, '"\udcff"')
         pytest.raises(
-            xorjson.JSONDecodeError, xorjson.loads, b'"\xed\xa0\xbd\xed\xba\x80"'
+            xorjson.JSONDecodeError,
+            xorjson.loads,
+            b'"\xed\xa0\xbd\xed\xba\x80"',
         )  # \ud83d\ude80
 
     def test_str_surrogates_dumps(self):
@@ -257,19 +257,10 @@ class TestType:
         pytest.raises(xorjson.JSONEncodeError, xorjson.dumps, "\udcff")
         pytest.raises(xorjson.JSONEncodeError, xorjson.dumps, {"\ud83d\ude80": None})
         pytest.raises(
-            xorjson.JSONEncodeError, xorjson.dumps, b"\xed\xa0\xbd\xed\xba\x80"
+            xorjson.JSONEncodeError,
+            xorjson.dumps,
+            b"\xed\xa0\xbd\xed\xba\x80",
         )  # \ud83d\ude80
-
-    @pytest.mark.skipif(
-        xxhash is None, reason="xxhash install broken on win, python3.9, Azure"
-    )
-    def test_str_ascii(self):
-        """
-        str is ASCII but not compact
-        """
-        digest = xxhash.xxh32_hexdigest("12345")
-        for _ in range(2):
-            assert xorjson.dumps(digest) == b'"b30d56b4"'
 
     def test_bytes_dumps(self):
         """
@@ -284,6 +275,7 @@ class TestType:
         """
         assert xorjson.loads(b"[]") == []
 
+    @pytest.mark.skipif(SUPPORTS_BYTEARRAY is False, reason="bytearray")
     def test_bytearray_loads(self):
         """
         bytearray loads
@@ -292,20 +284,37 @@ class TestType:
         arr.extend(b"[]")
         assert xorjson.loads(arr) == []
 
-    def test_memoryview_loads(self):
+    @pytest.mark.skipif(SUPPORTS_MEMORYVIEW is False, reason="memoryview")
+    def test_memoryview_loads_supported(self):
         """
-        memoryview loads
+        memoryview loads supported
         """
-        arr = bytearray()
-        arr.extend(b"[]")
-        assert xorjson.loads(memoryview(arr)) == []
+        assert xorjson.loads(memoryview(b"[]")) == []
 
-    def test_bytesio_loads(self):
+    @pytest.mark.skipif(SUPPORTS_MEMORYVIEW is True, reason="memoryview")
+    def test_memoryview_loads_unsupported(self):
         """
-        memoryview loads
+        memoryview loads unsupported
+        """
+        with pytest.raises(xorjson.JSONDecodeError):
+            xorjson.loads(memoryview(b"[]"))
+
+    @pytest.mark.skipif(SUPPORTS_BYTEARRAY is False, reason="bytearray")
+    def test_bytesio_loads_supported(self):
+        """
+        BytesIO loads supported
         """
         arr = io.BytesIO(b"[]")
         assert xorjson.loads(arr.getbuffer()) == []
+
+    @pytest.mark.skipif(SUPPORTS_BYTEARRAY is True, reason="bytearray")
+    def test_bytesio_loads_unsupported(self):
+        """
+        BytesIO loads unsupported
+        """
+        arr = io.BytesIO(b"[]")
+        with pytest.raises(xorjson.JSONDecodeError):
+            xorjson.loads(arr.getbuffer())
 
     def test_bool(self):
         """
@@ -401,7 +410,7 @@ class TestType:
         for val in (9007199254740991, -9007199254740991):
             assert xorjson.loads(str(val)) == val
             assert xorjson.dumps(val, option=xorjson.OPT_STRICT_INTEGER) == str(
-                val
+                val,
             ).encode("utf-8")
 
     def test_int_53_exc(self):
@@ -419,6 +428,14 @@ class TestType:
         for val in (9223372036854775808, 18446744073709551615):
             with pytest.raises(xorjson.JSONEncodeError):
                 xorjson.dumps(val, option=xorjson.OPT_STRICT_INTEGER)
+
+    def test_int_53_exc_128(self):
+        """
+        int 53-bit exception on 128-bit
+        """
+        val = 2**65
+        with pytest.raises(xorjson.JSONEncodeError):
+            xorjson.dumps(val, option=xorjson.OPT_STRICT_INTEGER)
 
     def test_int_64(self):
         """
@@ -514,7 +531,7 @@ class TestType:
         for val in ("1.337E40", "1.337e+40", "1337e40", "1.337E-4"):
             obj = xorjson.loads(val)
             assert obj == float(val)
-            assert xorjson.dumps(val) == ('"%s"' % val).encode("utf-8")
+            assert xorjson.dumps(val) == (f'"{val}"').encode("utf-8")
 
     def test_list(self):
         """

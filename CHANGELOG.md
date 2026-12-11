@@ -1,6 +1,247 @@
 # Changelog
 
 
+## 3.13.0 - 2026-08-17
+
+### Changed
+
+- No longer publish PyPI wheels for Windows x86/i686.
+
+### Added
+
+- Serialize new Python 3.15 built-in type `frozendict` identical to
+`dict` (PEP 814).
+
+
+## 3.12.0 - 2026-08-14
+
+### Changed
+
+- Serialization implementation substantially rewritten.
+- Publish PyPI wheels for Python 3.15. For Python 3.15 and later,
+`manylinux_2_39` (2024) is targeted instead of `manylinux_2_17` (2012).
+- No longer publish PyPI wheels for ppc64le and s390x.
+
+
+## 3.11.9 - 2026-05-06
+
+### Changed
+
+- Build now depends on Rust 1.95 or later instead of 1.89.
+
+### Fixed
+
+- Fix building on Rust 1.95.
+
+
+## 3.11.8 - 2026-03-31
+
+### Changed
+
+- Build and compatibility improvements.
+
+
+## 3.11.7 - 2026-02-02
+
+### Changed
+
+- Use a faster library to serialize `float`. Users with byte-exact regression
+tests should note positive exponents are now written using a `+`, e.g.,
+`1.2e+30` instead of `1.2e30`. Both formats are spec-compliant.
+- ABI compatibility with CPython 3.15 alpha 5 free-threading.
+
+
+## 3.11.6 - 2026-01-29
+
+### Changed
+
+- orjson now includes code licensed under the Mozilla Public License 2.0 (MPL-2.0).
+- Drop support for Python 3.9.
+- ABI compatibility with CPython 3.15 alpha 5.
+- Build now depends on Rust 1.89 or later instead of 1.85.
+
+### Fixed
+
+- Fix sporadic crash serializing deeply nested `list` of `dict`.
+
+
+## 3.11.5 - 2025-12-06
+
+### Changed
+
+- Show simple error message instead of traceback when attempting to
+build on unsupported Python versions.
+
+
+## 3.11.4 - 2025-10-24
+
+### Changed
+
+- ABI compatibility with CPython 3.15 alpha 1.
+- Publish PyPI wheels for 3.14 and manylinux i686, manylinux arm7,
+manylinux ppc64le, manylinux s390x.
+- Build now requires a C compiler.
+
+
+## 3.11.3 - 2025-08-26
+
+### Fixed
+
+- Fix PyPI project metadata when using maturin 1.9.2 or later.
+
+
+## 3.11.2 - 2025-08-12
+
+### Fixed
+
+- Fix build using Rust 1.89 on amd64.
+
+### Changed
+
+- Build now depends on Rust 1.85 or later instead of 1.82.
+
+
+## 3.11.1 - 2025-07-25
+
+### Changed
+
+- Publish PyPI wheels for CPython 3.14.
+
+### Fixed
+
+- Fix `str` on big-endian architectures. This was introduced in 3.11.0.
+
+
+## 3.11.0 - 2025-07-15
+
+### Changed
+
+- Use a deserialization buffer allocated per request instead of a shared
+buffer allocated on import.
+- ABI compatibility with CPython 3.14 beta 4.
+
+
+## 3.10.18 - 2025-04-29
+
+### Fixed
+
+- Fix incorrect escaping of the vertical tabulation character. This was
+introduced in 3.10.17.
+
+
+## 3.10.17 - 2025-04-29
+
+### Changed
+
+- Publish PyPI Windows aarch64/arm64 wheels.
+- ABI compatibility with CPython 3.14 alpha 7.
+- Fix incompatibility running on Python 3.13 using WASM.
+
+
+## 3.10.16 - 2025-03-24
+
+### Changed
+
+- Improve performance of serialization on amd64 machines with AVX-512.
+- ABI compatibility with CPython 3.14 alpha 6.
+- Drop support for Python 3.8.
+- Publish additional PyPI wheels for macOS that target only aarch64, macOS 15,
+and recent Python.
+
+
+## 3.10.15 - 2025-01-08
+
+### Changed
+
+- Publish PyPI manylinux aarch64 wheels built and tested on aarch64.
+- Publish PyPI musllinux aarch64 and arm7l wheels built and tested on aarch64.
+- Publish PyPI manylinux Python 3.13 wheels for i686, arm7l, ppc64le, and s390x.
+
+
+## 3.10.14 - 2024-12-29
+
+### Changed
+
+- Specify build system dependency on `maturin>=1,<2` again.
+- Allocate memory using `PyMem_Malloc()` and similar APIs for integration
+with pymalloc, mimalloc, and tracemalloc.
+- Source distribution does not ship compressed test documents and relevant
+tests skip if fixtures are not present.
+- Build now depends on Rust 1.82 or later instead of 1.72.
+
+
+## 3.10.13 - 2024-12-29
+
+### Changed
+
+- Fix compatibility with maturin introducing a breaking change in 1.8.0 and
+specify a fixed version of maturin. Projects relying on any previous version
+being buildable from source by end users (via PEP 517) must upgrade to at
+least this version.
+
+
+## 3.10.12 - 2024-11-23
+
+### Changed
+
+- Publish PyPI manylinux i686 wheels.
+- Publish PyPI musllinux i686 and arm7l wheels.
+- Publish PyPI macOS wheels for Python 3.10 or later built on macOS 15.
+- Publish PyPI Windows wheels using trusted publishing.
+
+
+## 3.10.11 - 2024-11-01
+
+### Changed
+
+- Improve performance of UUIDs.
+- Publish PyPI wheels with trusted publishing and PEP 740 attestations.
+- Include text of licenses for vendored dependencies.
+
+
+## 3.10.10 - 2024-10-22
+
+### Fixed
+
+- Fix `int` serialization on `s390x`. This was introduced in 3.10.8.
+
+### Changed
+
+- Publish aarch64 manylinux_2_17 wheel for 3.13 to PyPI.
+
+
+## 3.10.9 - 2024-10-19
+
+### Fixed
+
+- Fix `int` serialization on 32-bit Python 3.8, 3.9, 3.10. This was
+introduced in 3.10.8.
+
+
+## 3.10.8 - 2024-10-19
+
+### Changed
+
+- `int` serialization no longer chains `OverflowError` to the
+the `__cause__` attribute of `orjson.JSONEncodeError` when range exceeded.
+- Compatibility with CPython 3.14 alpha 1.
+- Improve performance.
+
+
+## 3.10.7 - 2024-08-08
+
+### Changed
+
+- Improve performance of stable Rust amd64 builds.
+
+
+## 3.10.6 - 2024-07-02
+
+### Changed
+
+- Improve performance.
+
+
 ## 3.10.5 - 2024-06-13
 
 ### Changed
