@@ -1,105 +1,298 @@
+[build-system]
+requires = [
+    "hatchling",
+    "hatch-rs>=0.6.1",
+]
+build-backend = "hatchling.build"
+
 [project]
 name = "xorjson"
-version = "3.13.0"
-repository = "https://github.com/timkpaine/xorjson"
+authors = [
+    {name = "timkpaine", email = "t.paine154@gmail.com"},
+]
 description = "Fast, correct Python JSON library supporting dataclasses, datetimes, and numpy"
-requires-python = ">=3.10"
+readme = "README.md"
+license = "MPL-2.0 AND (Apache-2.0 OR MIT)"
+license-files = [
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "LICENSE-MPL-2.0",
+]
+version = "3.13.0"
+requires-python = ">=3.11"
+keywords = ["fast", "json", "dataclass", "dataclasses", "datetime", "rfc", "8259", "3339"]
+
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: Apache Software License",
-    "License :: OSI Approved :: MIT License",
-    "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
+    "Programming Language :: Rust",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.15",
-    "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Python",
-    "Programming Language :: Rust",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
     "Typing :: Typed",
 ]
-readme = "README.md"
-license = "MPL-2.0 AND (Apache-2.0 OR MIT)"
+
+dependencies = []
+
+[project.optional-dependencies]
+develop = [
+    "build",
+    "bump-my-version",
+    "check-dist",
+    "cibuildwheel",
+    "codespell",
+    "hatch-rs>=0.6.1",
+    "hatchling",
+    "mdformat",
+    "mdformat-myst",
+    "mdformat-tables>=1",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "twine",
+    "ty",
+    "uv",
+    "wheel",
+    # tests
+    "faker",
+    "numpy",
+    "pendulum; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "psutil; python_version < '3.14'",
+    "python-dateutil>=2,<3",
+    "pytz",
+    # integration tests
+    "flask; sys_platform != 'win32'",
+    "gunicorn; sys_platform != 'win32'",
+    "httpx; sys_platform != 'win32'",
+]
+# orjson does not publish free-threaded wheels, so benchmark dependencies are kept
+# out of develop, which is installed on every CI Python including 3.14t.
+benchmark = [
+    "benched",
+    "orjson",
+    "pytest-benchmark",
+]
+
+[project.scripts]
 
 [project.urls]
-source = "https://github.com/timkpaine/xorjson"
-documentation = "https://github.com/timkpaine/xorjson"
-changelog = "https://github.com/timkpaine/xorjson/blob/master/CHANGELOG.md"
+Repository = "https://github.com/tkp-forks/xorjson"
+Homepage = "https://tkp-forks.github.io/xorjson"
+Changelog = "https://github.com/tkp-forks/xorjson/blob/main/CHANGELOG.md"
 
-[build-system]
-build-backend = "maturin"
-requires = ["maturin>=1,<2"]
+[tool.benched]
+benchmark_paths = ["benchmarks"]
+results_dir = ".benched/results"
 
-[tool.maturin]
-python-source = "pysrc"
-include = [
-    { format = "sdist", path = ".cargo/*" },
-    { format = "sdist", path = "build.rs" },
-    { format = "sdist", path = "Cargo.lock" },
-    { format = "sdist", path = "include/cargo/**/*" },
-    { format = "sdist", path = "include/yyjson/**/*" },
+[tool.benched.subject]
+name = "xorjson"
+distribution = "xorjson"
+
+[tool.bumpversion]
+current_version = "3.13.0"
+commit = true
+tag = true
+commit_args = "-s"
+pre_commit_hooks = [
+    "cargo update --workspace",
+    "git add Cargo.lock",
 ]
+
+[[tool.bumpversion.files]]
+filename = "pyproject.toml"
+search = 'version = "{current_version}"'
+replace = 'version = "{new_version}"'
+
+[[tool.bumpversion.files]]
+filename = "rust/Cargo.toml"
+search = 'version = "{current_version}"'
+replace = 'version = "{new_version}"'
+
+[tool.check-dist.sdist]
+present = [
+    "xorjson",
+    "rust",
+    "Cargo.toml",
+    "Cargo.lock",
+    "LICENSE-MPL-2.0",
+    "pyproject.toml",
+    "README.md",
+]
+absent = [
+    ".copier-answers.yaml",
+    ".github",
+    "benchmarks",
+    "docs",
+    "dist",
+    "Makefile",
+    "target",
+]
+
+[tool.check-dist.wheel]
+present = [
+    "xorjson",
+]
+absent = [
+    ".copier-answers.yaml",
+    ".github",
+    "benchmarks",
+    "Cargo.toml",
+    "docs",
+    "dist",
+    "Makefile",
+    "pyproject.toml",
+    "rust",
+]
+
+[tool.cibuildwheel]
+build = "cp311-* cp312-* cp313-* cp314-* cp314t-*"
+test-command = "pytest -vvv {project}/xorjson/tests"
+test-extras = "develop"
+
+[tool.cibuildwheel.linux]
+before-all = """
+curl https://sh.rustup.rs -sSf | sh -s -- --default-toolchain=stable --profile=minimal -y
+rustup target add aarch64-unknown-linux-gnu
+rustup target add x86_64-unknown-linux-gnu
+rustup show
+"""
+before-build = "cargo clean --manifest-path {package}/Cargo.toml && rm -f {package}/xorjson/*.so"
+environment = {PATH="$HOME/.cargo/bin:$PATH", CARGO_TERM_COLOR="always"}
+skip = "*i686* *musllinux*"
+
+[tool.cibuildwheel.macos]
+environment = {PATH="$HOME/.cargo/bin:$PATH", CARGO_TERM_COLOR="always", MACOS_DEPLOYMENT_TARGET=11.0}
+archs = "arm64"
+
+[tool.cibuildwheel.windows]
+environment = {PATH="$UserProfile\\.cargo\bin;$PATH", CARGO_TERM_COLOR="always"}
+skip = "*win32 *arm64"
+
+[tool.coverage.run]
+branch = true
+omit = [
+    "xorjson/tests/integration/*",
+]
+
+[tool.coverage.report]
+exclude_also = [
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "@(abc\\.)?abstractmethod",
+]
+ignore_errors = true
+fail_under = 50
+
+[tool.hatch.build.sources]
+src = "/"
+
+[tool.hatch.build.hooks.hatch-rs]
+verbose = true
+abi3 = false
+module = "xorjson"
+path = "."
+manifest = "rust/Cargo.toml"
+target-dir = "project"
+env = { PYO3_BUILD_EXTENSION_MODULE = "1", XORJSON_BUILD_FREETHREADED = "1" }
+
+[tool.hatch.build.targets.sdist]
+packages = [
+    "xorjson",
+    "rust",
+    "Cargo.toml",
+    "Cargo.lock",
+]
+exclude = [
+    "*.dll",
+    "*.dylib",
+    "*.so",
+    "*.pyd",
+    "rust/Makefile",
+    "target",
+]
+
+[tool.hatch.build.targets.wheel]
+artifacts = [
+    "xorjson/*.dll",
+    "xorjson/*.dylib",
+    "xorjson/*.so",
+    "xorjson/*.pyd",
+]
+packages = [
+    "xorjson",
+]
+exclude = [
+    "rust",
+    "xorjson/tests/data",
+]
+
+[tool.pytest.ini_options]
+addopts = [
+    "-vvv",
+    "--junitxml=junit.xml",
+]
+testpaths = "xorjson/tests"
 
 [tool.ruff]
-line-length = 88
-target-version = "py310"
+line-length = 150
 
 [tool.ruff.lint]
-select = [
-    "A",
-    "ASYNC",
-    "B",
-    "COM",
-    "DTZ",
-    "E",
-    "EXE",
-    "F",
-    "FLY",
+extend-select = [
     "I",
-    "ISC",
-    "PIE",
-    "PLC",
-    "PLE",
-    "PLR",
-    "PLW",
-    "RUF",
-    "TCH",
-    "TID",
-    "UP",
-    "W",
 ]
-ignore = [
-    "B005", # Using `.strip()` with multi-character strings is misleading
-    "COM812", # Trailing comma missing
-    "DTZ001", # `datetime.datetime()` called without a `tzinfo` argument
-    "DTZ005", # `datetime.datetime.now()` called without a `tz` argument
-    "E402", # Module level import not at top of file
-    "E501", # line too long
-    "F601", # Dictionary key literal ... repeated
-    "F821",  # Undefined name `...`. Consider specifying `requires-python = ">= ..."`
-    "PIE810", # Call `startswith` once with a `tuple`
-    "PLR2004", # Magic value used in comparison
-    "RUF061", # Use context-manager form of `pytest.raises()`
-    "UP012", # Unnecessary call to encode as UTF-8
-]
-
-[tool.pytest]
-minversion = "9.0"
-strict = true
 
 [tool.ruff.lint.isort]
-known-first-party = ["xorjson"]
+combine-as-imports = true
+default-section = "third-party"
+known-first-party = [
+    "xorjson",
+]
+section-order = [
+    "future",
+    "standard-library",
+    "third-party",
+    "first-party",
+    "local-folder",
+]
 
-[tool.mypy]
-python_version = "3.10"
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = [
+    "F401",
+    "F403",
+]
+"xorjson/tests/*" = [
+    "BLE001",  # tests assert on whatever exception was raised
+]
+"xorjson/tests/test_{frozendict,subclass}.py" = [
+    "F821",  # frozendict is a builtin on Python 3.15+; these tests skip otherwise
+]
 
-[[tool.mypy.overrides]]
-module = ["dateutil", "pytz"]
-ignore_missing_imports = true
+[tool.yardang]
+title = "xorjson"
+root = "README.md"
+pages = [
+    "docs/src/serialize.md",
+    "docs/src/deserialize.md",
+    "docs/src/types.md",
+    "docs/src/migrating.md",
+    "docs/src/performance.md",
+    "docs/src/correctness.md",
+    "docs/src/building.md",
+    "docs/src/questions.md",
+]
+use-autoapi = false
+extensions = ["benched.sphinx"]
+exclude-patterns = ["build", "benchmark-results", "CHANGELOG.md"]
+
+[tool.ty.src]
+# The tests bind optional dependencies to None, use Python 3.15 builtins, and pass
+# deliberately wrong types; ty checks the package, stubs and benchmarks instead.
+exclude = ["xorjson/tests"]
