@@ -76,6 +76,6 @@ fn main() {
 
 fn not_supported(flavor: &str) {
     let version = env!("CARGO_PKG_VERSION");
-    eprintln!("\n\n\norjson v{version} does not support {flavor}\n\n\n");
+    eprintln!("\n\n\nxorjson v{version} does not support {flavor}\n\n\n");
     std::process::exit(1);
 }
