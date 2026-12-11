@@ -206,6 +206,14 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
+    # Some arm64 runner hosts cannot execute 32-bit ARM binaries natively.
+    - name: Register QEMU for armv7
+      if: matrix.platform.arch == 'armv7'
+      shell: bash
+      run: |
+        podman run --rm "${{ matrix.platform.image }}" true \
+          || podman run --rm --privileged docker.io/tonistiigi/binfmt:qemu-v10.2.3 --install arm
+
     - name: Build and test
       shell: bash
       run: |
