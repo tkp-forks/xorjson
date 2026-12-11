@@ -294,5 +294,6 @@ exclude-patterns = ["build", "benchmark-results", "CHANGELOG.md"]
 
 [tool.ty.src]
 # The tests bind optional dependencies to None, use Python 3.15 builtins, and pass
-# deliberately wrong types; ty checks the package, stubs and benchmarks instead.
-exclude = ["xorjson/tests"]
+# wrong types on purpose. The benchmarks import orjson, which the develop extra does
+# not install. ty checks the package and its stubs.
+exclude = ["benchmarks", "xorjson/tests"]
