@@ -212,7 +212,7 @@ jobs:
       shell: bash
       run: |
         podman run --rm "${{ matrix.platform.image }}" true \
-          || podman run --rm --privileged docker.io/tonistiigi/binfmt:qemu-v10.2.3 --install arm
+          || sudo podman run --rm --privileged docker.io/tonistiigi/binfmt:qemu-v10.2.3 --install arm
 
     - name: Build and test
       shell: bash
