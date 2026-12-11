@@ -201,7 +201,9 @@ module = "xorjson"
 path = "."
 manifest = "rust/Cargo.toml"
 target-dir = "project"
-env = { PYO3_BUILD_EXTENSION_MODULE = "1", XORJSON_BUILD_FREETHREADED = "1" }
+# PYO3_USE_RAW_DYLIB=0 links the Python import library on Windows. The raw-dylib
+# imports from pyo3-ffi do not include the private _PyDict_* functions used here.
+env = { PYO3_BUILD_EXTENSION_MODULE = "1", PYO3_USE_RAW_DYLIB = "0", XORJSON_BUILD_FREETHREADED = "1" }
 
 [tool.hatch.build.targets.sdist]
 packages = [
