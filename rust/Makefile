@@ -1,6 +1,8 @@
-# Free-threaded Python builds are opt-in in build.rs. Cargo commands run here need
-# the same opt-in that pyproject.toml passes to the wheel build.
+# Cargo commands run here need the same environment that pyproject.toml passes to
+# the wheel build: the free-threaded opt-in checked by build.rs, and linking the
+# Python import library on Windows for the private _PyDict_* functions.
 export XORJSON_BUILD_FREETHREADED := 1
+export PYO3_USE_RAW_DYLIB := 0
 
 .PHONY: requirements develop build
 requirements:  ## install required dev dependencies
