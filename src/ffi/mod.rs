@@ -89,7 +89,7 @@ pub(crate) use pyo3_ffi::{
     PyObject_GetAttrString, PyObject_HasAttr, PyObject_Str, PyObject_Vectorcall, PyTuple_New,
     PyTuple_Type, PyType_FromSpec, PyType_Slot, PyType_Spec, PyTypeObject, PyUnicode_AsUTF8AndSize,
     PyUnicode_FromStringAndSize, PyUnicode_InternFromString, PyUnicode_New, PyUnicode_Type,
-    PyVarObject, PyVectorcall_NARGS,
+    PyVectorcall_NARGS,
 };
 
 #[allow(unused_imports, deprecated)]
@@ -101,7 +101,7 @@ pub(crate) use pyo3_ffi::{PyObject_CallMethodNoArgs, PyObject_CallMethodOneArg};
 #[cfg(all(CPython, not(Py_GIL_DISABLED)))]
 pub(crate) use pyo3_ffi::{
     Py_buffer, PyBuffer_IsContiguous, PyByteArray_AsString, PyByteArray_Size, PyByteArray_Type,
-    PyMemoryView_Type,
+    PyMemoryView_Type, PyVarObject,
 };
 
 #[cfg(not(CPython))]
