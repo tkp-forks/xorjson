@@ -6,6 +6,7 @@ import gc
 import json
 import subprocess
 import sys
+import sysconfig
 import textwrap
 import tracemalloc
 
@@ -84,6 +85,10 @@ class TestNumpy:
         assert result.endswith(b"\n") == bool(append_newline)
 
     @pytest.mark.skipif(sys.platform != "linux", reason="requires Linux RLIMIT_AS")
+    @pytest.mark.skipif(
+        bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+        reason="mimalloc reserves address space up front, so RLIMIT_AS does not stop the allocation",
+    )
     def test_numpy_array_float64_allocation_error(self):
         # Limit a child process so allocation failure cannot kill the test runner.
         code = textwrap.dedent(
