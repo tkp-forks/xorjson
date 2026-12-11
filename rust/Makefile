@@ -1,3 +1,6 @@
+# Free-threaded Python builds are opt-in in build.rs. Cargo commands run here need
+# the same opt-in that pyproject.toml passes to the wheel build.
+export XORJSON_BUILD_FREETHREADED := 1
 
 .PHONY: requirements develop build
 requirements:  ## install required dev dependencies
