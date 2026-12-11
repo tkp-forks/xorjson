@@ -24,8 +24,15 @@ fn main() {
             #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
             if is_64_bit_python && !is_abi3 {
                 println!("cargo:rustc-cfg=feature=\"inline_int\"");
+                // In free-threaded builds, PyASCIIObject.state starts with an
+                // unsigned char before its bitfields. MSVC places the bitfields in
+                // a separate unsigned int, so the bit positions read by inline_str
+                // only hold for GCC and Clang.
+                let is_msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|v| v == "msvc");
                 #[cfg(target_endian = "little")]
-                println!("cargo:rustc-cfg=feature=\"inline_str\"");
+                if !(python_config.is_free_threaded() && is_msvc) {
+                    println!("cargo:rustc-cfg=feature=\"inline_str\"");
+                }
             }
         }
         _ => not_supported(&python_config.implementation().to_string()),
