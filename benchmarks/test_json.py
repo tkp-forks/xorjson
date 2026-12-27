@@ -9,6 +9,7 @@ import orjson
 import pytest
 
 import xorjson
+from benchmarks.check_dumps import CASES, json_dumps
 
 DATA_DIR = Path(__file__).parent.parent / "xorjson" / "tests" / "data"
 
@@ -36,6 +37,15 @@ def test_dumps(benchmark, fixture, library):
     data = FIXTURE_OBJECTS[fixture]
     assert json.loads(dumps(data)) == data
     benchmark(dumps, data)
+
+
+@pytest.mark.parametrize("library", LIBRARIES)
+@pytest.mark.parametrize("fixture", CASES)
+def test_dumps_containers(benchmark, fixture, library):
+    data, kwargs, _ = CASES[fixture]
+    dumps = json_dumps if library == "json" else LIBRARIES[library][0]
+    assert dumps(data, **kwargs) == json_dumps(data, **kwargs)
+    benchmark(dumps, data, **kwargs)
 
 
 @pytest.mark.parametrize("library", LIBRARIES)

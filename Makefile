@@ -126,7 +126,7 @@ tests: test
 ##############
 # BENCHMARKS #
 ##############
-.PHONY: develop-benchmark benchmark benchmarks benchmark-quick benchmark-report
+.PHONY: develop-benchmark benchmark benchmarks benchmark-quick benchmark-check benchmark-report
 
 develop-benchmark:  ## install benchmark dependencies (benched, orjson, pytest-benchmark)
 	uv pip install -e .[develop,benchmark]
@@ -139,6 +139,9 @@ benchmarks: benchmark
 
 benchmark-quick:  ## run a quick benchmark pass for smoke testing
 	python -m benched run --quick
+
+benchmark-check:  ## check container serialization speed against stdlib json
+	python -m benchmarks.check_dumps
 
 benchmark-report:  ## build an html report from the latest two benchmark runs
 	python -m benched report --latest 2 --format terminal --format html --output build/benchmarks
