@@ -37,16 +37,24 @@ impl BorrowedPyRef {
 
 /// A strong reference that is released when dropped.
 ///
-/// On free-threaded builds, another thread can remove an object from a container and
-/// free it while it is serialized. Holding one of these keeps the object alive.
-#[cfg(Py_GIL_DISABLED)]
+/// Serializing an item can run Python code (for example `default`, or a
+/// `tzinfo.utcoffset`) that mutates or clears the container the item was read from and
+/// drops the last reference to it. Holding one of these keeps the object alive while it
+/// is serialized. This is required on free-threaded builds, where another thread can
+/// remove the object from a container, and with the GIL, where the same thread's
+/// re-entrant callback can.
 #[repr(transparent)]
 pub(crate) struct OwnedPyRef {
     ptr: core::ptr::NonNull<pyo3_ffi::PyObject>,
 }
 
-#[cfg(Py_GIL_DISABLED)]
 impl OwnedPyRef {
+    /// Take ownership of a new reference, or return None on a null result.
+    #[inline]
+    pub fn from_owned_ptr(ptr: *mut pyo3_ffi::PyObject) -> Option<Self> {
+        core::ptr::NonNull::new(ptr).map(|ptr| Self { ptr })
+    }
+
     #[inline]
     pub fn from_ptr(ptr: *mut pyo3_ffi::PyObject) -> Self {
         debug_assert!(!ptr.is_null());
@@ -55,9 +63,13 @@ impl OwnedPyRef {
         }
         Self { ptr: nonnull!(ptr) }
     }
+
+    #[inline]
+    pub fn as_ptr(&self) -> *mut pyo3_ffi::PyObject {
+        self.ptr.as_ptr()
+    }
 }
 
-#[cfg(Py_GIL_DISABLED)]
 impl Drop for OwnedPyRef {
     #[inline]
     fn drop(&mut self) {

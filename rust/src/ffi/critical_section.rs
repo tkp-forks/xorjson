@@ -5,9 +5,9 @@
 /// section at a fixed stack address: CPython links it into the thread state by address.
 ///
 /// CPython suspends the section while the thread blocks, for example on a nested lock or
-/// in Python code called from a callback. Other threads can then change the container,
-/// so code under the lock rereads its size at each step and holds a reference to any
-/// item whose serialization can block.
+/// in Python code called from a callback. Take strong references to the items
+/// under the lock before serializing them, since other threads can then change
+/// the container.
 pub(crate) struct CriticalSection {
     section: core::mem::MaybeUninit<pyo3_ffi::PyCriticalSection>,
 }

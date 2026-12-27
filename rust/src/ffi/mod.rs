@@ -41,14 +41,16 @@ pub(crate) use numpy::{
 pub(crate) use compat::*;
 
 #[cfg(Py_GIL_DISABLED)]
-pub(crate) use {borrowed::OwnedPyRef, critical_section::CriticalSection};
+pub(crate) use critical_section::CriticalSection;
+
+pub(crate) use borrowed::OwnedPyRef;
 
 #[allow(unused_imports)]
 pub(crate) use {
     borrowed::BorrowedPyRef,
     bytes::{PyBytes_AS_STRING, PyBytes_GET_SIZE, PyBytesObject},
     fragment::{Fragment, xorjson_fragmenttype_new},
-    iterator::{PyDictIterator, PyListIterator, PyTupleIterator},
+    iterator::{PyDictIterator, PyTupleIterator},
     pyboolref::PyBoolRef,
     pybytesref::{PyBytesRef, PyBytesRefError},
     pydateref::PyDateRef,

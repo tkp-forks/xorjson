@@ -4,6 +4,7 @@
 use crate::ffi::PyStrRef;
 
 pub(crate) enum SerializeError {
+    NeedsSnapshot,
     AllocationFailed,
     OutputTooLarge,
     ArgsMissingPositional,
@@ -40,7 +41,8 @@ impl SerializeError {
             | SerializeError::AllocationFailed
             | SerializeError::DatetimeLibraryUnsupported
             | SerializeError::UuidInvalid => true,
-            SerializeError::OutputTooLarge
+            SerializeError::NeedsSnapshot
+            | SerializeError::OutputTooLarge
             | SerializeError::ArgsMissingPositional
             | SerializeError::ArgsMultipleDefault
             | SerializeError::ArgsMultipleOption
@@ -68,6 +70,7 @@ impl SerializeError {
     #[inline(never)]
     pub fn to_pyunicode(&self) -> PyStrRef {
         match self {
+            SerializeError::NeedsSnapshot => unreachable!("handled before reporting errors"),
             SerializeError::AllocationFailed => PyStrRef::from_str("JSON output allocation failed"),
             SerializeError::OutputTooLarge => PyStrRef::from_str("JSON output is too large"),
             SerializeError::ArgsMissingPositional => {

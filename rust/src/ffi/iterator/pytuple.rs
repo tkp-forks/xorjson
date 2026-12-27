@@ -22,7 +22,7 @@ impl PyTupleIterator {
     }
     #[inline]
     pub const fn len(&self) -> usize {
-        self.len
+        self.len - self.idx
     }
 }
 
@@ -31,7 +31,7 @@ impl Iterator for PyTupleIterator {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        if self.idx == self.len() {
+        if self.idx == self.len {
             return None;
         }
         let value = self.ob.get(self.idx);
