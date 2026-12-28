@@ -132,6 +132,7 @@ absent = [
     "benchmarks",
     "docs",
     "dist",
+    "fuzz",
     "Makefile",
     "target",
 ]
@@ -147,6 +148,7 @@ absent = [
     "Cargo.toml",
     "docs",
     "dist",
+    "fuzz",
     "Makefile",
     "pyproject.toml",
     "rust",
@@ -298,4 +300,4 @@ exclude-patterns = ["build", "benchmark-results", "CHANGELOG.md"]
 # The tests bind optional dependencies to None, use Python 3.15 builtins, and pass
 # wrong types on purpose. The benchmarks import orjson, which the develop extra does
 # not install. ty checks the package and its stubs.
-exclude = ["benchmarks", "xorjson/tests"]
+exclude = ["benchmarks", "fuzz", "xorjson/tests"]

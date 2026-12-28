@@ -1,0 +1,43 @@
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  properties:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.14", "3.14t"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-ext/python/setup@bf990e4d74d241214e633019febd122150d7d679
+        with:
+          version: ${{ matrix.python }}
+      - uses: actions-ext/rust/setup@fa33eede545587d3aaf9b68e82676abdea64dcde
+      - name: Build and install xorjson with native coverage
+        env:
+          CC: gcc
+          CFLAGS: --coverage
+          RUSTFLAGS: -C instrument-coverage -C link-arg=-lgcov
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          LLVM_PROFILE_FILE: /dev/null
+        run: |
+          rustup component add llvm-tools-preview
+          python -m pip install . hypothesis numpy pytest
+      - name: Run property tests
+        run: |
+          # Discard counters restored by the Rust build cache.
+          find target -name '*-yyjson.gcda' -delete
+          LLVM_PROFILE_FILE="$RUNNER_TEMP/xorjson.profraw" python -I -m pytest fuzz --hypothesis-seed=${{ github.run_id }}
+      - name: Check Rust and yyjson coverage
+        run: bash fuzz/coverage.sh
