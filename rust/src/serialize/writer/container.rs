@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright ijl (2020-2026)
 
+use super::byteswriter::MINIMUM_RESERVE;
 use crate::serialize::{
     datetime::{write_date, write_datetime, write_time},
     error::SerializeError,
@@ -24,16 +25,14 @@ use crate::opt::{
 };
 use core::ptr::NonNull;
 
-#[cfg(Py_GIL_DISABLED)]
-use crate::ffi::OwnedPyRef;
 use crate::ffi::{
-    BorrowedPyRef, Py_DECREF, Py_REFCNT, PyBoolRef, PyDateRef, PyDateTimeRef, PyDictIterator,
-    PyDictRef, PyErr_Clear, PyFloatRef, PyFragmentRef, PyIntRef, PyListIterator, PyListRef,
+    BorrowedPyRef, OwnedPyRef, Py_DECREF, Py_REFCNT, PyBoolRef, PyDateRef, PyDateTimeRef,
+    PyDictIterator, PyDictRef, PyErr_Clear, PyFloatRef, PyFragmentRef, PyIntRef, PyListRef,
     PyObject, PyObject_GetAttr, PyObject_Type, PyObject_Vectorcall, PyStrRef, PyStrSubclassRef,
     PyTimeRef, PyTupleIterator, PyTupleRef, PyTypeRef, PyUuidRef, PyVectorcall_NARGS,
 };
 
-// A bulk estimate; each value reserves its own output before writing.
+// A bulk estimate. The writer also reserves space before each value.
 const PER_ITEM_RESERVE: usize = 8;
 
 #[cold]
@@ -66,6 +65,17 @@ impl DictOption {
     }
 }
 
+// Before running Python, propagate NeedsSnapshot up the borrowed traversal.
+// Save the current value followed by unread siblings, innermost first.
+enum Pending {
+    Value(OwnedPyRef),
+    Array(Vec<OwnedPyRef>),
+    Map {
+        items: Vec<(OwnedPyRef, OwnedPyRef)>,
+        dataclass: bool,
+    },
+}
+
 #[repr(align(128))]
 pub(crate) struct ContainerSerializer<F> {
     writer: BytesWriter,
@@ -74,6 +84,11 @@ pub(crate) struct ContainerSerializer<F> {
     default_calls: u32,
     state: SerializerState,
     dict_opt: DictOption,
+    pending: Vec<Pending>,
+    // Reuse only empty buffers. Pending frames own their items until close,
+    // including across any nested callbacks.
+    spare_array: Vec<OwnedPyRef>,
+    spare_map: Vec<(OwnedPyRef, OwnedPyRef)>,
     default: Option<NonNull<PyObject>>,
 }
 
@@ -91,6 +106,9 @@ where
             writer: BytesWriter::new()?,
             state: state,
             dict_opt: DictOption::from_state(state),
+            pending: Vec::new(),
+            spare_array: Vec::new(),
+            spare_map: Vec::new(),
             recursion: 0,
             default_calls: 0,
             default: default,
@@ -117,11 +135,55 @@ where
         }
     }
 
+    // The borrowed iterators have all returned. Each container still counts
+    // towards the recursion limit until its closing delimiter is written.
+    // Nested callbacks need their own pending work. Reuse this allocation
+    // for the next sibling once all nested walks have finished.
+    #[inline(never)]
+    fn resume(&mut self) -> Result<(), SerializeError> {
+        let mut work = core::mem::take(&mut self.pending);
+        for pending in work.drain(..) {
+            match pending {
+                Pending::Value(value) => self.serialize(value.as_ptr())?,
+                Pending::Array(mut items) => {
+                    for item in &items {
+                        self.serialize_owned(item.as_ptr(), F::item_separator)?;
+                    }
+                    F::array_close(&mut self.writer)?;
+                    self.recursion -= 1;
+                    items.clear();
+                    self.spare_array = items;
+                }
+                Pending::Map {
+                    mut items,
+                    dataclass,
+                } => {
+                    for (key, value) in &items {
+                        let name = PyStrRef::from_ptr(key.as_ptr())
+                            .map_err(|_| SerializeError::KeyMustBeStr)?
+                            .as_str()
+                            .ok_or(SerializeError::InvalidStr)?;
+                        if dataclass && name.starts_with('_') {
+                            continue;
+                        }
+                        F::item_separator(&mut self.writer)?;
+                        self.serialize_pair(name, value.as_ptr())?;
+                    }
+                    F::map_close(&mut self.writer)?;
+                    self.recursion -= 1;
+                    items.clear();
+                    self.spare_map = items;
+                }
+            }
+        }
+        self.pending = work;
+        Ok(())
+    }
+
     #[inline(always)]
     fn serialize_pair(&mut self, key: &str, value: *mut PyObject) -> Result<(), SerializeError> {
         F::write_str(&mut self.writer, key)?;
-        F::map_key_value_separator(&mut self.writer)?;
-        self.serialize(value)
+        self.serialize_owned(value, F::map_key_value_separator)
     }
 
     #[inline(always)]
@@ -140,8 +202,15 @@ where
         }
     }
 
+    // Free-threaded builds can lose the lock during nested serialization.
+    // Sorting retains pointers and converting non-string keys can call Python.
+    #[inline]
+    fn can_borrow(&self) -> bool {
+        !cfg!(Py_GIL_DISABLED) && matches!(self.dict_opt, DictOption::Generic)
+    }
+
     #[inline(always)]
-    fn serialize_list(&mut self, ob: PyListRef) -> Result<(), SerializeError> {
+    fn serialize_list(&mut self, mut ob: PyListRef) -> Result<(), SerializeError> {
         if self.recursion == 254 {
             cold_path!();
             return Err(SerializeError::RecursionLimit);
@@ -152,8 +221,16 @@ where
             Ok(())
         } else {
             lock_object!(ob.as_ptr());
-            let mut array_iter = PyListIterator::from_list(ob).fuse();
-            self.serialize_array_inner(&mut array_iter)
+            let len = ob.len();
+            if self.can_borrow() {
+                let mut iter = (0..len).map(|i| BorrowedPyRef::from_ptr(ob.get(i)));
+                return self.serialize_array_inner(&mut iter);
+            }
+            let items: Vec<_> = (0..len).map(|i| OwnedPyRef::from_ptr(ob.get(i))).collect();
+            let mut iter = items
+                .iter()
+                .map(|item| BorrowedPyRef::from_ptr(item.as_ptr()));
+            self.serialize_array_inner(&mut iter)
         }
     }
 
@@ -162,27 +239,40 @@ where
         &mut self,
         array_iter: &mut T,
     ) -> Result<(), SerializeError> {
-        self.recursion += 1;
-        assume!(array_iter.len() > 0);
-        F::reserve_array(&mut self.writer, array_iter.len(), PER_ITEM_RESERVE)?;
-        F::array_open(&mut self.writer)?;
-
-        #[cfg(not(Py_GIL_DISABLED))]
-        self.serialize(array_iter.next().unwrap().as_ptr())?;
-        // On free-threaded builds another thread may have emptied the list.
-        #[cfg(Py_GIL_DISABLED)]
-        if let Some(first) = array_iter.next() {
-            self.serialize(first.as_ptr())?;
+        if array_iter.len() == 0 {
+            self.writer.reserve_minimum()?;
+            self.writer.put_slice(b"[]");
+            return Ok(());
         }
+        self.recursion += 1;
+        F::reserve_array(&mut self.writer, array_iter.len(), PER_ITEM_RESERVE)?;
 
-        for each in array_iter {
-            F::item_separator(&mut self.writer)?;
-            self.serialize(each.as_ptr())?;
+        let result = (|| {
+            self.serialize_inline::<true>(array_iter.next().unwrap().as_ptr(), F::array_open)?;
+            for each in array_iter.by_ref() {
+                self.serialize_inline::<true>(each.as_ptr(), F::item_separator)?;
+            }
+            Ok(())
+        })();
+        if let Err(err) = result {
+            cold_path!();
+            if matches!(err, SerializeError::NeedsSnapshot) {
+                self.defer_array(array_iter);
+            }
+            return Err(err);
         }
 
         F::array_close(&mut self.writer)?;
         self.recursion -= 1;
         Ok(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn defer_array(&mut self, array_iter: impl ExactSizeIterator<Item = BorrowedPyRef>) {
+        let mut items = core::mem::take(&mut self.spare_array);
+        items.extend(array_iter.map(|item| OwnedPyRef::from_ptr(item.as_ptr())));
+        self.pending.push(Pending::Array(items));
     }
 
     #[inline(always)]
@@ -198,43 +288,95 @@ where
         } else {
             lock_object!(dict.as_ptr());
             self.recursion += 1;
-            let ret = match self.dict_opt {
-                DictOption::Generic => self.serialize_dict_generic(dict),
-                DictOption::NonStr => self.serialize_dict_nonstr(dict),
-                DictOption::Sorted => self.serialize_dict_sorted(dict),
-            };
+            match self.dict_opt {
+                DictOption::Generic => self.serialize_dict_items::<false>(dict)?,
+                DictOption::NonStr => self.serialize_dict_nonstr(dict)?,
+                DictOption::Sorted => self.serialize_dict_sorted(dict)?,
+            }
             self.recursion -= 1;
-            ret
+            Ok(())
+        }
+    }
+
+    #[inline]
+    fn serialize_dict_items<const DATACLASS: bool>(
+        &mut self,
+        dict: PyDictRef,
+    ) -> Result<(), SerializeError> {
+        let iter = PyDictIterator::from_dict(dict);
+        if self.can_borrow() {
+            self.serialize_dict_generic::<DATACLASS>(iter)
+        } else {
+            let items = own_pairs(iter);
+            self.serialize_dict_generic::<DATACLASS>(items.iter().map(|(key, value)| {
+                (
+                    BorrowedPyRef::from_ptr(key.as_ptr()),
+                    BorrowedPyRef::from_ptr(value.as_ptr()),
+                )
+            }))
         }
     }
 
     #[inline(never)]
-    fn serialize_dict_generic(&mut self, dict: PyDictRef) -> Result<(), SerializeError> {
-        let map_iter = PyDictIterator::from_dict(dict).fuse();
-        F::reserve_map(&mut self.writer, map_iter.len(), PER_ITEM_RESERVE)?;
+    fn serialize_dict_generic<const DATACLASS: bool>(
+        &mut self,
+        mut items: impl ExactSizeIterator<Item = (BorrowedPyRef, BorrowedPyRef)>,
+    ) -> Result<(), SerializeError> {
+        // Skip the bulk estimate when the keys and values already fit
+        // within one minimum reservation at the estimated width.
+        if items.len() > MINIMUM_RESERVE / (2 * PER_ITEM_RESERVE) {
+            F::reserve_map(&mut self.writer, items.len(), PER_ITEM_RESERVE)?;
+        }
         F::map_open(&mut self.writer)?;
         let mut repeating = false;
-
-        for (key, value) in map_iter {
-            if repeating {
-                F::item_separator(&mut self.writer)?;
-            } else {
-                repeating = true;
-            }
-            let ptr = value.as_ptr();
-            match PyStrRef::from_ptr(key.as_ptr()) {
-                Ok(val) => self.serialize_str(val)?,
-                Err(_) => {
-                    cold_path!();
-                    return Err(SerializeError::KeyMustBeStr);
+        while let Some((key, value)) = items.next() {
+            let result = if DATACLASS {
+                let name = PyStrRef::from_ptr(key.as_ptr())
+                    .map_err(|_| SerializeError::KeyMustBeStr)?
+                    .as_str()
+                    .ok_or(SerializeError::InvalidStr)?;
+                if name.starts_with('_') {
+                    continue;
                 }
+                if repeating {
+                    F::item_separator(&mut self.writer)?;
+                }
+                F::write_str(&mut self.writer, name)?;
+                self.serialize_inline::<true>(value.as_ptr(), F::map_key_value_separator)
+            } else {
+                if repeating {
+                    F::item_separator(&mut self.writer)?;
+                }
+                self.serialize_entry(key.as_ptr(), value.as_ptr())
+            };
+            repeating = true;
+            if let Err(err) = result {
+                cold_path!();
+                if matches!(err, SerializeError::NeedsSnapshot) {
+                    let mut pairs = core::mem::take(&mut self.spare_map);
+                    pairs.reserve(items.len());
+                    extend_pairs(&mut pairs, items);
+                    self.pending.push(Pending::Map {
+                        items: pairs,
+                        dataclass: DATACLASS,
+                    });
+                }
+                return Err(err);
             }
-            F::map_key_value_separator(&mut self.writer)?;
-            self.serialize(ptr)?;
         }
 
         F::map_close(&mut self.writer)?;
         Ok(())
+    }
+
+    #[inline(never)]
+    fn serialize_entry(
+        &mut self,
+        key: *mut PyObject,
+        value: *mut PyObject,
+    ) -> Result<(), SerializeError> {
+        self.serialize_str(PyStrRef::from_ptr(key).map_err(|_| SerializeError::KeyMustBeStr)?)?;
+        self.serialize_borrowed_map_value(value)
     }
 
     #[inline(never)]
@@ -262,18 +404,11 @@ where
     fn serialize_dict_nonstr(&mut self, dict: PyDictRef) -> Result<(), SerializeError> {
         let opts = self.state.opts() & NOT_PASSTHROUGH;
 
-        let map_iter = PyDictIterator::from_dict(dict).fuse();
-        let mut items: Vec<(String, *mut PyObject)> = Vec::with_capacity(map_iter.len());
-        // The values are serialized after iteration, and converting a key can run Python
-        // code, so free-threaded builds hold references to both.
-        #[cfg(Py_GIL_DISABLED)]
-        let mut owners: Vec<(OwnedPyRef, OwnedPyRef)> = Vec::with_capacity(map_iter.len());
-        for (key, value) in map_iter {
-            #[cfg(Py_GIL_DISABLED)]
-            owners.push((
-                OwnedPyRef::from_ptr(key.as_ptr()),
-                OwnedPyRef::from_ptr(value.as_ptr()),
-            ));
+        // Snapshot the items before converting keys: converting a key can run Python
+        // code that mutates or clears this dict.
+        let pairs = snapshot_dict_items(dict);
+        let mut items: Vec<(String, *mut PyObject)> = Vec::with_capacity(pairs.len());
+        for (key, value) in pairs.iter() {
             if let Ok(ob) = PyStrRef::from_ptr(key.as_ptr()) {
                 match ob.as_str() {
                     Some(uni) => {
@@ -310,18 +445,11 @@ where
 
     #[inline(never)]
     fn serialize_dict_sorted(&mut self, dict: PyDictRef) -> Result<(), SerializeError> {
-        let map_iter = PyDictIterator::from_dict(dict).fuse();
-        let mut items: Vec<(&str, *mut PyObject)> = Vec::with_capacity(map_iter.len());
-        // The keys and values are used after iteration, so free-threaded builds hold
-        // references to them.
-        #[cfg(Py_GIL_DISABLED)]
-        let mut owners: Vec<(OwnedPyRef, OwnedPyRef)> = Vec::with_capacity(map_iter.len());
-        for (key, value) in map_iter {
-            #[cfg(Py_GIL_DISABLED)]
-            owners.push((
-                OwnedPyRef::from_ptr(key.as_ptr()),
-                OwnedPyRef::from_ptr(value.as_ptr()),
-            ));
+        // Snapshot the items first: the keys and values are used after iteration, and
+        // serializing a value can run Python code that mutates or clears this dict.
+        let pairs = snapshot_dict_items(dict);
+        let mut items: Vec<(&str, *mut PyObject)> = Vec::with_capacity(pairs.len());
+        for (key, value) in pairs.iter() {
             // key
             match PyStrRef::from_ptr(key.as_ptr())
                 .map_err(|_| {
@@ -354,32 +482,27 @@ where
             return Err(SerializeError::RecursionLimit);
         }
         self.writer.reserve_minimum()?;
-        let dict = unsafe { PyObject_GetAttr(ptr, DICT_STR) };
-        let ob_type = unsafe { PyObject_Type(ptr) };
-        if dict.is_null() {
+        let dict = OwnedPyRef::from_owned_ptr(unsafe { PyObject_GetAttr(ptr, DICT_STR) });
+        if let Some(dict) = dict {
+            let ob_type = unsafe { PyObject_Type(ptr) };
+            if unsafe { pyo3_ffi::PyDict_Check(dict.as_ptr()) } == 0
+                || pydict_contains!(ob_type, SLOTS_STR)
+            {
+                self.serialize_dataclass_inner_fallback(ptr)?;
+            } else {
+                self.serialize_dataclass_inner_fast(unsafe {
+                    PyDictRef::from_ptr_unchecked(dict.as_ptr())
+                })?;
+            }
+        } else {
             cold_path!();
             unsafe {
                 PyErr_Clear();
             }
-            let res = self.serialize_dataclass_inner_fallback(ptr);
-            self.recursion -= 1;
-            res
-        } else if pydict_contains!(ob_type, SLOTS_STR) {
-            let res = self.serialize_dataclass_inner_fallback(ptr);
-            unsafe {
-                Py_DECREF(dict);
-            }
-            self.recursion -= 1;
-            res
-        } else {
-            let res =
-                self.serialize_dataclass_inner_fast(unsafe { PyDictRef::from_ptr_unchecked(dict) });
-            unsafe {
-                Py_DECREF(dict);
-            }
-            self.recursion -= 1;
-            res
+            self.serialize_dataclass_inner_fallback(ptr)?;
         }
+        self.recursion -= 1;
+        Ok(())
     }
 
     #[inline(never)]
@@ -391,44 +514,7 @@ where
         }
 
         lock_object!(dict.as_ptr());
-        let map_iter = PyDictIterator::from_dict(dict).fuse();
-        F::reserve_map(&mut self.writer, map_iter.len(), PER_ITEM_RESERVE)?;
-        F::map_open(&mut self.writer)?;
-        let mut repeating = false;
-        for (key, value) in map_iter {
-            #[cfg(Py_GIL_DISABLED)]
-            let _key_owner = OwnedPyRef::from_ptr(key.as_ptr());
-            // key
-            match PyStrRef::from_ptr(key.as_ptr())
-                .map_err(|_| {
-                    cold_path!();
-                    SerializeError::KeyMustBeStr
-                })?
-                .as_str()
-            {
-                None => {
-                    cold_path!();
-                    return Err(SerializeError::InvalidStr);
-                }
-                Some(uni) => {
-                    if uni.starts_with('_') {
-                        continue;
-                    }
-
-                    if repeating {
-                        F::item_separator(&mut self.writer)?;
-                    } else {
-                        repeating = true;
-                    }
-                    F::write_str(&mut self.writer, uni)?;
-                }
-            }
-            F::map_key_value_separator(&mut self.writer)?;
-            self.serialize(value.as_ptr())?;
-        }
-
-        F::map_close(&mut self.writer)?;
-        Ok(())
+        self.serialize_dict_items::<true>(dict)
     }
 
     #[cold]
@@ -437,43 +523,53 @@ where
         &mut self,
         ptr: *mut PyObject,
     ) -> Result<(), SerializeError> {
-        let fields =
-            unsafe { PyDictRef::from_ptr_unchecked(PyObject_GetAttr(ptr, DATACLASS_FIELDS_STR)) };
-        unsafe {
-            Py_DECREF(fields.as_ptr());
+        let raw = unsafe { PyObject_GetAttr(ptr, DATACLASS_FIELDS_STR) };
+        let Some(fields) = OwnedPyRef::from_owned_ptr(raw) else {
+            return Err(SerializeError::UnsupportedType(PyStrRef::from_str(
+                "dataclass fields getter failed",
+            )));
+        };
+        if unsafe { pyo3_ffi::PyDict_Check(fields.as_ptr()) } == 0 {
+            return Err(SerializeError::UnsupportedType(PyStrRef::from_str(
+                "invalid dataclass fields",
+            )));
         }
-
         lock_object!(fields.as_ptr());
-        let map_iter = PyDictIterator::from_dict(fields).fuse();
-        if map_iter.len() == 0 {
+        let items = snapshot_dict_items(unsafe { PyDictRef::from_ptr_unchecked(fields.as_ptr()) });
+        if items.is_empty() {
             cold_path!();
             self.writer.put_slice(b"{}");
             return Ok(());
         }
-        F::reserve_map(&mut self.writer, map_iter.len(), PER_ITEM_RESERVE)?;
+        F::reserve_map(&mut self.writer, items.len(), PER_ITEM_RESERVE)?;
         F::map_open(&mut self.writer)?;
 
         let mut repeating = false;
-        for (attr, field) in map_iter {
-            #[cfg(Py_GIL_DISABLED)]
-            let _owners = (
-                OwnedPyRef::from_ptr(attr.as_ptr()),
-                OwnedPyRef::from_ptr(field.as_ptr()),
-            );
-            let field_type = unsafe { PyObject_GetAttr(field.as_ptr(), FIELD_TYPE_STR) };
-            unsafe {
-                Py_DECREF(field_type);
-            }
-
-            if unsafe { !core::ptr::eq(field_type.cast::<crate::ffi::PyTypeObject>(), FIELD_TYPE) }
-            {
+        for (attr, field) in items {
+            let Some(field_type) = OwnedPyRef::from_owned_ptr(unsafe {
+                PyObject_GetAttr(field.as_ptr(), FIELD_TYPE_STR)
+            }) else {
+                return Err(SerializeError::UnsupportedType(PyStrRef::from_str(
+                    "dataclass field type getter failed",
+                )));
+            };
+            if unsafe {
+                !core::ptr::eq(
+                    field_type.as_ptr().cast::<crate::ffi::PyTypeObject>(),
+                    FIELD_TYPE,
+                )
+            } {
                 continue;
             }
 
-            let key_as_str = match unsafe { PyStrRef::from_ptr_unchecked(attr.as_ptr()).as_str() } {
-                Some(uni) => uni,
-                None => return Err(SerializeError::InvalidStr),
-            };
+            let key_as_str = if let Ok(key) = PyStrRef::from_ptr(attr.as_ptr()) {
+                key.as_str()
+            } else if unsafe { pyo3_ffi::PyUnicode_Check(attr.as_ptr()) } != 0 {
+                unsafe { PyStrSubclassRef::from_ptr_unchecked(attr.as_ptr()) }.as_str()
+            } else {
+                return Err(SerializeError::KeyMustBeStr);
+            }
+            .ok_or(SerializeError::InvalidStr)?;
             if key_as_str.starts_with('_') {
                 continue;
             }
@@ -621,9 +717,8 @@ where
 
     #[inline(never)]
     fn serialize_datetime(&mut self, ob: PyDateTimeRef) -> Result<(), SerializeError> {
-        // tzinfo methods can run Python code, which lets other threads change the
-        // container holding the datetime.
-        #[cfg(Py_GIL_DISABLED)]
+        // tzinfo methods can run Python code, which can mutate the container holding
+        // the datetime and drop its last reference.
         let _owner = OwnedPyRef::from_ptr(ob.as_ptr());
         if self.state.is_enabled(PASSTHROUGH_DATETIME) {
             cold_path!();
@@ -682,10 +777,40 @@ where
         result
     }
 
+    // Inlining value dispatch helps numeric arrays but slows small dictionaries.
+    #[inline(never)]
+    fn serialize_borrowed_map_value(&mut self, ptr: *mut PyObject) -> Result<(), SerializeError> {
+        self.serialize_inline::<true>(ptr, F::map_key_value_separator)
+    }
+
+    // Only callers with no borrowed parent can run the pending callbacks.
+    #[inline(never)]
+    fn serialize(&mut self, ptr: *mut PyObject) -> Result<(), SerializeError> {
+        self.serialize_owned(ptr, BytesWriter::reserve_minimum)
+    }
+
     #[inline(always)]
-    pub fn serialize(&mut self, ptr: *mut PyObject) -> Result<(), SerializeError> {
-        // Guard every value, including future type-dispatch arms.
-        self.writer.reserve_minimum()?;
+    fn serialize_owned(
+        &mut self,
+        ptr: *mut PyObject,
+        prefix: fn(&mut BytesWriter) -> Result<(), SerializeError>,
+    ) -> Result<(), SerializeError> {
+        match self.serialize_inline::<false>(ptr, prefix) {
+            Err(SerializeError::NeedsSnapshot) => self.resume(),
+            result => result,
+        }
+    }
+
+    #[inline(always)]
+    fn serialize_inline<const BORROW: bool>(
+        &mut self,
+        ptr: *mut PyObject,
+        prefix: fn(&mut BytesWriter) -> Result<(), SerializeError>,
+    ) -> Result<(), SerializeError> {
+        // Write the delimiter and reserve space for the value in one check.
+        // Standalone values pass reserve_minimum as their prefix.
+        prefix(&mut self.writer)?;
+        debug_assert!(self.writer.remaining_mut() >= MINIMUM_RESERVE);
         match pyobject_to_obtype_likely(PyTypeRef::from_pyobject(ptr)) {
             Some(ObType::Str) => {
                 self.serialize_str(unsafe { PyStrRef::from_ptr_unchecked(ptr) })?
@@ -714,6 +839,13 @@ where
             Some(ObType::Dict) => {
                 self.serialize_map(unsafe { PyDictRef::from_ptr_unchecked(ptr) })?
             }
+            // Datetimes can call tzinfo. Even classification of other types can
+            // call Python, so stop before inspecting an unknown type.
+            Some(ObType::Datetime) | None if BORROW && self.can_borrow() => {
+                cold_path!();
+                self.pending.push(Pending::Value(OwnedPyRef::from_ptr(ptr)));
+                return Err(SerializeError::NeedsSnapshot);
+            }
             Some(ObType::Datetime) => {
                 self.serialize_datetime(unsafe { PyDateTimeRef::from_ptr_unchecked(ptr) })?;
             }
@@ -728,10 +860,10 @@ where
 
     #[cold]
     #[inline(never)]
-    pub fn serialize_unlikely(&mut self, ptr: *mut PyObject) -> Result<(), SerializeError> {
-        // These types can run Python code or contain other objects, either of which lets
-        // other threads change the container holding this one.
-        #[cfg(Py_GIL_DISABLED)]
+    fn serialize_unlikely(&mut self, ptr: *mut PyObject) -> Result<(), SerializeError> {
+        // These types can run Python code (type classification, default, attribute
+        // access) or contain other objects, either of which can mutate the container
+        // holding this one and drop its last reference.
         let _owner = OwnedPyRef::from_ptr(ptr);
         match pyobject_to_obtype_unlikely(PyTypeRef::from_pyobject(ptr), self.state.opts()) {
             ObType::List => self.serialize_list(unsafe { PyListRef::from_ptr_unchecked(ptr) })?,
@@ -788,4 +920,34 @@ where
 #[inline(never)]
 fn sort_dict_items(items: &mut Vec<(&str, *mut PyObject)>) {
     items.sort_unstable_by(|a, b| a.0.cmp(b.0));
+}
+
+/// Snapshot a dict's key/value pairs into owned references. The caller must keep the
+/// dict locked (free-threaded builds) and alive. Serializing a key or value can run
+/// Python code that mutates or clears the dict, so the walk uses this snapshot.
+#[inline(never)]
+fn snapshot_dict_items(dict: PyDictRef) -> Vec<(OwnedPyRef, OwnedPyRef)> {
+    own_pairs(PyDictIterator::from_dict(dict))
+}
+
+#[inline(never)]
+fn own_pairs(
+    items: impl Iterator<Item = (BorrowedPyRef, BorrowedPyRef)>,
+) -> Vec<(OwnedPyRef, OwnedPyRef)> {
+    let mut pairs = Vec::with_capacity(items.size_hint().0);
+    extend_pairs(&mut pairs, items);
+    pairs
+}
+
+#[inline(always)]
+fn extend_pairs(
+    pairs: &mut Vec<(OwnedPyRef, OwnedPyRef)>,
+    items: impl Iterator<Item = (BorrowedPyRef, BorrowedPyRef)>,
+) {
+    for (key, value) in items {
+        pairs.push((
+            OwnedPyRef::from_ptr(key.as_ptr()),
+            OwnedPyRef::from_ptr(value.as_ptr()),
+        ));
+    }
 }

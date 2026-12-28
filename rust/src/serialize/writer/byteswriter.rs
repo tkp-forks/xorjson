@@ -14,7 +14,7 @@ const BUFFER_LENGTH: usize = 4096 - core::mem::size_of::<crate::ffi::PyBytesObje
 const BUFFER_LENGTH: usize = 4096;
 
 const OVERALLOCATION: usize = 64;
-const MINIMUM_RESERVE: usize = OVERALLOCATION * 2;
+pub(super) const MINIMUM_RESERVE: usize = OVERALLOCATION * 2;
 const MAX_CAPACITY: usize = (isize::MAX as usize) - 1;
 
 #[inline(always)]
@@ -558,6 +558,8 @@ pub(crate) trait WriteFormatter {
     /// rather than reading the not-yet-incremented `writer.indent`.
     const ITEM_INDENT: usize;
 
+    /// `array_open`, `item_separator` and `map_key_value_separator` must leave
+    /// at least `MINIMUM_RESERVE` bytes for the following value.
     fn array_open(writer: &mut BytesWriter) -> Result<(), SerializeError>;
 
     fn array_close(writer: &mut BytesWriter) -> Result<(), SerializeError>;
@@ -625,7 +627,7 @@ impl WriteFormatter for CompactFormatter {
 
     #[inline]
     fn array_open(writer: &mut BytesWriter) -> Result<(), SerializeError> {
-        writer.reserve_minimum()?;
+        writer.reserve(MINIMUM_RESERVE + 1)?;
         writer.put_u8(b'[');
         Ok(())
     }
@@ -646,7 +648,7 @@ impl WriteFormatter for CompactFormatter {
 
     #[inline]
     fn map_key_value_separator(writer: &mut BytesWriter) -> Result<(), SerializeError> {
-        writer.reserve_minimum()?;
+        writer.reserve(MINIMUM_RESERVE + 1)?;
         writer.put_u8(b':');
         Ok(())
     }
@@ -660,7 +662,7 @@ impl WriteFormatter for CompactFormatter {
 
     #[inline]
     fn item_separator(writer: &mut BytesWriter) -> Result<(), SerializeError> {
-        writer.reserve_minimum()?;
+        writer.reserve(MINIMUM_RESERVE + 1)?;
         writer.put_u8(b',');
         Ok(())
     }
@@ -675,7 +677,7 @@ impl WriteFormatter for IndentFormatter {
     #[inline]
     fn array_open(writer: &mut BytesWriter) -> Result<(), SerializeError> {
         writer.indent();
-        writer.reserve(OVERALLOCATION.saturating_add(writer.indent))?;
+        writer.reserve((MINIMUM_RESERVE + 2).saturating_add(writer.indent))?;
         writer.put_u8(b'[');
         writer.put_u8(b'\n');
         writer.put_indent();
@@ -704,7 +706,7 @@ impl WriteFormatter for IndentFormatter {
 
     #[inline]
     fn map_key_value_separator(writer: &mut BytesWriter) -> Result<(), SerializeError> {
-        writer.reserve_minimum()?;
+        writer.reserve(MINIMUM_RESERVE + 2)?;
         writer.put_slice(b": ");
         Ok(())
     }
@@ -721,7 +723,7 @@ impl WriteFormatter for IndentFormatter {
 
     #[inline]
     fn item_separator(writer: &mut BytesWriter) -> Result<(), SerializeError> {
-        writer.reserve(OVERALLOCATION.saturating_add(writer.indent))?;
+        writer.reserve((MINIMUM_RESERVE + 2).saturating_add(writer.indent))?;
         writer.put_slice(b",\n");
         writer.put_indent();
         Ok(())
